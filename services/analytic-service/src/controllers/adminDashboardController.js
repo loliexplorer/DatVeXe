@@ -27,6 +27,7 @@ async function getAdminDashboard(req, res) {
         COUNT(*) totalUsers,
         SUM(CASE WHEN role_id = 3 THEN 1 ELSE 0 END) totalDrivers
       FROM user_db.users
+      WHERE deleted_at IS NULL
     `);
 
     const [[driverStats]] = await pool.query(`
@@ -59,6 +60,8 @@ async function getAdminDashboard(req, res) {
         COUNT(*) successfulPayments
       FROM payment_db.payments
       WHERE status = 'SUCCESS'
+        AND paid_at >= ${startDate}
+        AND paid_at <= NOW()
     `);
 
     const [revenue] = await pool.query(`
@@ -87,7 +90,7 @@ async function getAdminDashboard(req, res) {
     const [users] = await pool.query(`
       SELECT r.name role, COUNT(u.id) total
       FROM user_db.roles r
-      LEFT JOIN user_db.users u ON u.role_id = r.id
+      LEFT JOIN user_db.users u ON u.role_id = r.id AND u.deleted_at IS NULL
       GROUP BY r.id, r.name
     `);
 

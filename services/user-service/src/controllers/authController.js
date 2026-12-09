@@ -8,6 +8,7 @@ function generateToken(user) {
     {
       id: user.id,
       email: user.email,
+      fullName: user.full_name,
       role: user.role_name || user.role,
       membershipTier: user.membership_tier,
     },

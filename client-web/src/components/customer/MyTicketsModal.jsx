@@ -109,6 +109,10 @@ export default function MyTicketsModal({
                       <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">
                         <AlertTriangle className="w-3.5 h-3.5" /> Đã hủy & Hoàn tiền
                       </span>
+                    ) : ticket.status === 'PENDING' ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
+                        <AlertTriangle className="w-3.5 h-3.5" /> {ticket.statusText || "Chờ thanh toán"}
+                      </span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-brand-800 border border-emerald-300">
                         <CheckCircle2 className="w-3.5 h-3.5" /> {ticket.statusText || "Đã thanh toán"}

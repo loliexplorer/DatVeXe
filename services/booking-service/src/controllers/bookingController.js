@@ -528,16 +528,50 @@ const cancelBooking = async (req, res) => {
 
     await connection.commit();
 
+    // Đơn đã thanh toán -> yêu cầu payment-service hoàn tiền (chuyển giao dịch sang REFUNDED).
+    // Hủy vé vẫn thành công nếu bước này lỗi, nhưng phản hồi sẽ báo rõ để Admin xử lý thủ công.
+    let paymentRefunded = false;
+    let refundError = null;
+    if (booking.status === 'CONFIRMED' && refundAmount > 0) {
+      const paymentServiceUrl = process.env.PAYMENT_SERVICE_URL || 'http://localhost:5004';
+      try {
+        const refundResp = await fetch(`${paymentServiceUrl}/api/payments/refund`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@'
+          },
+          body: JSON.stringify({
+            booking_id: booking.id,
+            refund_amount: refundAmount,
+            reason: `Khách hủy vé ${booking.booking_code}`
+          })
+        });
+        const refundData = await refundResp.json().catch(() => ({}));
+        paymentRefunded = refundResp.ok && refundData.success !== false;
+        if (!paymentRefunded) refundError = refundData.message || `HTTP ${refundResp.status}`;
+      } catch (err) {
+        refundError = err.message;
+      }
+      if (refundError) {
+        console.error(`[Cancel] Hoàn tiền thất bại cho booking ${booking.id}:`, refundError);
+      }
+    }
+
     return res.status(200).json({
       success: true,
-      message: 'Hủy vé thành công theo chính sách hoàn tiền 100%!',
+      message: refundError
+        ? 'Đã hủy vé, nhưng chưa hoàn tiền tự động được. Vui lòng liên hệ hỗ trợ.'
+        : 'Hủy vé thành công theo chính sách hoàn tiền 100%!',
       data: {
         booking_id: booking.id,
         booking_code: booking.booking_code,
         status: 'CANCELLED',
         original_amount: booking.total_amount,
         refund_rate: '100%',
-        refund_amount: refundAmount
+        refund_amount: booking.status === 'CONFIRMED' ? refundAmount : 0,
+        payment_refunded: paymentRefunded,
+        refund_error: refundError
       }
     });
   } catch (error) {

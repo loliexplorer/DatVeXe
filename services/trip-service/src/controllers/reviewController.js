@@ -50,9 +50,26 @@ async function createTripReview(req, res) {
       });
     }
 
-    // Nếu người dùng đã đăng nhập (có token) thì lấy từ req.user, ngược lại lấy từ req.body
-    const userId = req.user?.id || 4; // Mặc định ID khách mẫu nếu chưa truyền token
-    const authorName = req.user?.fullName || customer_name || 'Hành khách GreenC';
+    // Bắt buộc đăng nhập: reviews.user_id là NOT NULL, không gán đánh giá của khách vãng lai cho một user khác
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        message: 'Vui lòng đăng nhập để gửi đánh giá chuyến xe!'
+      });
+    }
+    const userId = req.user.id;
+
+    // Token mới có fullName; token cũ thì tra tên trong user_db
+    let authorName = req.user.fullName;
+    if (!authorName) {
+      try {
+        const [users] = await pool.query('SELECT full_name FROM user_db.users WHERE id = ?', [userId]);
+        authorName = users[0]?.full_name;
+      } catch (lookupErr) {
+        console.warn('Không tra được tên người đánh giá:', lookupErr.message);
+      }
+    }
+    authorName = String(authorName || customer_name || 'Hành khách GreenC');
 
     const [result] = await pool.query(
       `INSERT INTO reviews (trip_id, user_id, customer_name, rating, comment, created_at)

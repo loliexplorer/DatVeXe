@@ -9,6 +9,9 @@ const pool = mysql.createPool({
   port: Number(process.env.DB_PORT) || 3306,
   waitForConnections: true,
   connectionLimit: 10,
+  // Trả cột DATE (shift_date) dạng chuỗi 'YYYY-MM-DD'; mặc định mysql2 tạo Date lúc 00:00 giờ máy,
+  // khi JSON hóa sang UTC sẽ bị lùi 1 ngày ở múi giờ Việt Nam (UTC+7)
+  dateStrings: ['DATE'],
   queueLimit: 0,
   enableKeepAlive: true,
   keepAliveInitialDelay: 0

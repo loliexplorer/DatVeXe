@@ -50,7 +50,7 @@ export function normalizeTrip(t) {
     totalSeats: Number(t.total_seats || 20),
     availableSeats: Number(t.available_seats ?? 0),
     bookedSeats: Array.isArray(t.booked_seats) ? t.booked_seats : [],
-    rating: Number(t.rating || 5),
+    rating: Number(t.rating || 0),
     reviewsCount: Number(t.reviews_count || 0),
     amenities: Array.isArray(t.amenities) ? t.amenities : [],
     status: t.status

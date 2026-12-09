@@ -261,12 +261,14 @@ const getPaymentDetail = async (req, res) => {
 
 // 4. Hoàn tiền giao dịch
 const refundPayment = async (req, res) => {
-  const { payment_id, refund_amount, reason } = req.body;
+  const { booking_id, reason } = req.body;
+  let { payment_id, refund_amount } = req.body;
 
-  if (!payment_id || !refund_amount) {
+  // Cho phép gọi theo payment_id hoặc booking_id (booking-service chỉ biết booking_id khi hủy vé)
+  if (!payment_id && !booking_id) {
     return res.status(400).json({
       success: false,
-      message: 'Vui lòng cung cấp payment_id và refund_amount!'
+      message: 'Vui lòng cung cấp payment_id hoặc booking_id!'
     });
   }
 
@@ -274,7 +276,13 @@ const refundPayment = async (req, res) => {
   try {
     await connection.beginTransaction();
 
-    const [payments] = await connection.execute('SELECT * FROM payments WHERE id = ?', [payment_id]);
+    const [payments] = payment_id
+      ? await connection.execute('SELECT * FROM payments WHERE id = ? FOR UPDATE', [payment_id])
+      : await connection.execute(
+          `SELECT * FROM payments WHERE booking_id = ? AND status = 'SUCCESS'
+           ORDER BY id DESC LIMIT 1 FOR UPDATE`,
+          [booking_id]
+        );
     if (payments.length === 0) {
       await connection.rollback();
       return res.status(404).json({
@@ -284,6 +292,8 @@ const refundPayment = async (req, res) => {
     }
 
     const payment = payments[0];
+    payment_id = payment.id;
+    if (!refund_amount) refund_amount = payment.amount;
     if (payment.status !== 'SUCCESS') {
       await connection.rollback();
       return res.status(400).json({

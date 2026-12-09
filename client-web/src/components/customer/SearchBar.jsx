@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MapPin, Calendar, ArrowRightLeft, Search } from 'lucide-react';
 import { getStationsApi } from '../../services/busApi';
+import { toLocalDateString, localDateFromToday } from '../../utils/date';
 
 export default function SearchBar({ onSearch, initialOrigin = "Hà Nội", initialDest = "Lào Cai" }) {
   const [stations, setStations] = useState([]);
@@ -19,11 +20,7 @@ export default function SearchBar({ onSearch, initialOrigin = "Hà Nội", initi
       })
       .catch(() => {});
   }, []);
-  const [departDate, setDepartDate] = useState(() => {
-    const today = new Date();
-    today.setDate(today.getDate() + 1);
-    return today.toISOString().split('T')[0];
-  });
+  const [departDate, setDepartDate] = useState(() => localDateFromToday(1));
 
   const handleSwap = () => {
     const temp = origin;
@@ -112,12 +109,12 @@ export default function SearchBar({ onSearch, initialOrigin = "Hà Nội", initi
             <input 
               type="date"
               value={departDate}
-              min={new Date().toISOString().split('T')[0]}
+              min={toLocalDateString()}
               onChange={(e) => setDepartDate(e.target.value)}
               className="w-full bg-transparent font-bold text-slate-800 text-base focus:outline-none cursor-pointer"
             />
             <span className="text-[11px] text-brand-600 font-medium block">
-              {departDate === new Date().toISOString().split('T')[0] ? "Hôm nay" : "Chuyến sắp tới"}
+              {departDate === toLocalDateString() ? "Hôm nay" : "Chuyến sắp tới"}
             </span>
           </div>
 

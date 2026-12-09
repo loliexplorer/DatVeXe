@@ -10,6 +10,7 @@ import {
   X,
   FileText,
 } from "lucide-react";
+import { toLocalDateString } from "../../utils/date";
 
 const API_GATEWAY =
   import.meta.env.VITE_API_GATEWAY_URL || "http://localhost:8000";
@@ -59,7 +60,7 @@ export default function AdminDispatchPanel({
     driver_id: "",
     bus_plate: "",
     route_name: "",
-    shift_date: new Date().toISOString().slice(0, 10),
+    shift_date: toLocalDateString(),
     departure_time: "08:00",
     notes: "",
   });
@@ -112,16 +113,22 @@ export default function AdminDispatchPanel({
       setForm((prev) => ({ ...prev, trip_id: tripIdVal }));
       return;
     }
-    const rawDepart = String(found.departureTime || found.departure || "");
-    const timeMatch = rawDepart.match(/(\d{2}:\d{2})/);
-    const dateMatch = rawDepart.match(/(\d{4}-\d{2}-\d{2})/);
+    // departureRaw là giá trị gốc từ API; "departure" chỉ là chuỗi hiển thị dạng vi-VN
+    const departDate = found.departureRaw ? new Date(found.departureRaw) : null;
+    const hasDate = departDate && !Number.isNaN(departDate.getTime());
     setForm((prev) => ({
       ...prev,
       trip_id: String(found.id),
       route_name: found.route || prev.route_name,
-      bus_plate: found.busPlate || found.plate || prev.bus_plate || (buses[0]?.plate || ""),
-      shift_date: dateMatch ? dateMatch[1] : prev.shift_date,
-      departure_time: timeMatch ? timeMatch[1] : prev.departure_time,
+      bus_plate:
+        (found.bus && found.bus !== "—" ? found.bus : "") ||
+        prev.bus_plate ||
+        buses[0]?.plate ||
+        "",
+      shift_date: hasDate ? toLocalDateString(departDate) : prev.shift_date,
+      departure_time: hasDate
+        ? `${String(departDate.getHours()).padStart(2, "0")}:${String(departDate.getMinutes()).padStart(2, "0")}`
+        : prev.departure_time,
     }));
   };
 

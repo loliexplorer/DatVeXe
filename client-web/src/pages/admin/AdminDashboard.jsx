@@ -398,6 +398,7 @@ export default function AdminDashboard({
             bus: item.bus || "—",
             driver: item.driver || "Chưa phân công",
             departure: formattedDeparture,
+            departureRaw: item.departure || null,
             price: Number(item.price || 0),
             status: item.status,
           };

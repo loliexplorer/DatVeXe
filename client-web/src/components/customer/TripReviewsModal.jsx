@@ -14,7 +14,7 @@ export default function TripReviewsModal({ isOpen, onClose, trip, reviews = [], 
 
   const avgScore = currentReviews.length > 0
     ? (currentReviews.reduce((acc, r) => acc + r.rating, 0) / currentReviews.length).toFixed(1)
-    : Number(trip.rating || 5).toFixed(1);
+    : Number(trip.rating || 0).toFixed(1);
 
   const handleSubmitReview = async (e) => {
     e.preventDefault();
@@ -120,6 +120,10 @@ export default function TripReviewsModal({ isOpen, onClose, trip, reviews = [], 
           {isSubmitted ? (
             <div className="text-center py-2 text-emerald-700 font-bold text-xs flex items-center justify-center gap-1.5 animate-fadeIn">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Cảm ơn bạn! Đánh giá đã được ghi nhận thành công.
+            </div>
+          ) : !currentUser ? (
+            <div className="text-center py-2 text-slate-600 font-semibold text-xs flex items-center justify-center gap-1.5">
+              <MessageSquare className="w-3.5 h-3.5 text-brand-600" /> Vui lòng đăng nhập để viết đánh giá cho chuyến xe này.
             </div>
           ) : (
             <form onSubmit={handleSubmitReview} className="space-y-2">

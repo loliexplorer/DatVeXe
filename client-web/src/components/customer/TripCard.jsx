@@ -25,8 +25,14 @@ export default function TripCard({ trip, onSelectTrip, isExpanded, onToggleExpan
                 title="Bấm để xem các đánh giá từ hành khách"
               >
                 <Star className="w-3.5 h-3.5 fill-current text-amber-500" />
-                <span>{trip.rating}</span>
-                <span className="text-slate-500 font-normal underline">({trip.reviewsCount} đánh giá)</span>
+                {trip.reviewsCount > 0 ? (
+                  <>
+                    <span>{trip.rating}</span>
+                    <span className="text-slate-500 font-normal underline">({trip.reviewsCount} đánh giá)</span>
+                  </>
+                ) : (
+                  <span className="text-slate-500 font-normal underline">Chưa có đánh giá</span>
+                )}
               </button>
             </div>
 

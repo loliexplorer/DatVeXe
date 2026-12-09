@@ -36,7 +36,7 @@ async function searchTrips(req, res) {
              s1.name as origin_station, s1.city as origin_city,
              s2.name as dest_station, s2.city as destination_city,
              b.plate_number, b.bus_type, b.floor_count, b.total_seats,
-             COALESCE(AVG(rev.rating), 4.9) as rating,
+             COALESCE(AVG(rev.rating), 0) as rating,
              COUNT(rev.id) as reviews_count
       FROM trips t
       JOIN routes r ON t.route_id = r.id
@@ -137,7 +137,7 @@ async function searchTrips(req, res) {
         available_seats: Math.max(0, t.total_seats - occupiedSeats.length),
         booked_seats: occupiedSeats,
         rating: parseFloat(parseFloat(t.rating).toFixed(1)),
-        reviews_count: parseInt(t.reviews_count, 10) || 128,
+        reviews_count: parseInt(t.reviews_count, 10) || 0,
         amenities: t.bus_type === 'LIMOUSINE' 
           ? ['Ghế massage', 'Màn hình riêng', 'Wifi tốc độ cao', 'Đón trả tận nơi']
           : ['Wifi miễn phí', 'Nước suối & Khăn lạnh', 'Cổng sạc USB', 'Chăn ấm'],
