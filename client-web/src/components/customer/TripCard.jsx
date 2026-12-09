@@ -4,6 +4,19 @@ import SeatMap from './SeatMap';
 
 export default function TripCard({ trip, onSelectTrip, isExpanded, onToggleExpand, selectedSeats, onToggleSeat, onProceed, onOpenReviews }) {
   const availableSeatsCount = Math.max(0, trip.totalSeats - (trip.bookedSeats?.length || 0));
+  const tripStatus = String(trip.status || 'SCHEDULED').toUpperCase();
+  const isTripOpen = tripStatus === 'SCHEDULED';
+  const isBookable = isTripOpen && availableSeatsCount > 0;
+  const statusBadgeLabel = ({
+    DEPARTED: 'Đang khởi hành',
+    COMPLETED: 'Đã hoàn thành',
+    CANCELLED: 'Đã hủy',
+  })[tripStatus];
+  const disabledButtonLabel = ({
+    DEPARTED: 'Đã xuất bến',
+    COMPLETED: 'Đã hoàn thành',
+    CANCELLED: 'Đã hủy',
+  })[tripStatus] || 'Hết chỗ';
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-md transition-all overflow-hidden mb-4">
@@ -18,6 +31,11 @@ export default function TripCard({ trip, onSelectTrip, isExpanded, onToggleExpan
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-brand-50 border border-brand-200 text-brand-700 font-semibold">
                 {trip.busTypeName}
               </span>
+              {!isTripOpen && statusBadgeLabel && (
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-slate-600 font-semibold">
+                  {statusBadgeLabel}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => onOpenReviews && onOpenReviews(trip)}
@@ -89,14 +107,17 @@ export default function TripCard({ trip, onSelectTrip, isExpanded, onToggleExpan
             <button
               type="button"
               onClick={onToggleExpand}
+              disabled={!isBookable && !isExpanded}
               className={`mt-3 px-6 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 transition-all shadow-sm ${
-                isExpanded
-                  ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                  : "bg-brand-500 hover:bg-brand-400 text-brand-950 shadow-brand-500/20 active:scale-95"
+                !isBookable && !isExpanded
+                  ? "bg-slate-100 text-slate-400 cursor-not-allowed shadow-none"
+                  : isExpanded
+                    ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    : "bg-brand-500 hover:bg-brand-400 text-brand-950 shadow-brand-500/20 active:scale-95"
               }`}
             >
-              <span>{isExpanded ? "Đóng sơ đồ" : "Chọn chỗ"}</span>
-              {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              <span>{isExpanded ? "Đóng sơ đồ" : (isBookable ? "Chọn chỗ" : disabledButtonLabel)}</span>
+              {isBookable || isExpanded ? (isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />) : null}
             </button>
           </div>
 
@@ -104,7 +125,7 @@ export default function TripCard({ trip, onSelectTrip, isExpanded, onToggleExpan
       </div>
 
       {/* Sơ đồ chọn ghế mở rộng */}
-      {isExpanded && (
+      {isExpanded && isTripOpen && (
         <SeatMap 
           trip={trip}
           selectedSeats={selectedSeats}

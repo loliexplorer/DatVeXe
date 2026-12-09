@@ -31,6 +31,39 @@ async function notifyDriverInApp({ userId, subject, content, type = 'DISPATCH_AL
   }
 }
 
+// Helper đồng bộ trạng thái ca chạy sang trip-service để đóng mở bán vé theo trạng thái thực tế
+async function syncTripStatus(tripId, assignmentStatus) {
+  const statusMap = {
+    IN_PROGRESS: 'DEPARTED',
+    COMPLETED: 'COMPLETED',
+    CANCELLED: 'CANCELLED'
+  };
+  const mappedStatus = statusMap[String(assignmentStatus || '').toUpperCase()];
+  if (!tripId || !mappedStatus) return;
+
+  const tripServiceUrl = process.env.TRIP_SERVICE_URL || 'http://localhost:5002';
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2500);
+  try {
+    const resp = await fetch(`${tripServiceUrl}/api/driver/trips/${tripId}/status`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@'
+      },
+      body: JSON.stringify({ status: mappedStatus }),
+      signal: controller.signal
+    });
+    if (!resp.ok) {
+      console.warn(`⚠️ [dispatch-service] Sync trip #${tripId} -> ${mappedStatus} returned HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    console.warn(`⚠️ [dispatch-service] Could not sync trip #${tripId} -> ${mappedStatus}:`, err.message);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 // 1. Tài xế xem lịch phân công ca chạy của mình
 const getMySchedule = async (req, res) => {
   const driverId = req.user.id;
@@ -181,6 +214,8 @@ const updateAssignmentStatus = async (req, res) => {
       'UPDATE driver_assignments SET status = ?, notes = COALESCE(?, notes) WHERE id = ?',
       [normalizedStatus, notes !== undefined ? notes : null, id]
     );
+
+    await syncTripStatus(assignment.trip_id, normalizedStatus);
 
     const [updated] = await pool.execute('SELECT * FROM driver_assignments WHERE id = ?', [id]);
 

@@ -1,5 +1,62 @@
 const pool = require('../config/db');
 
+// Helper lấy thông tin chuyến từ trip-service và kiểm tra chuyến còn mở bán (SCHEDULED & chưa quá giờ xuất bến)
+async function fetchAndValidateBookableTrip(tripId) {
+  const tripServiceUrl = process.env.TRIP_SERVICE_URL || 'http://localhost:5002';
+  let tripResp;
+  try {
+    tripResp = await fetch(`${tripServiceUrl}/api/trips/${tripId}`);
+  } catch (err) {
+    return {
+      error: {
+        status: 502,
+        message: 'Không thể kết nối trip-service để xác thực thông tin chuyến xe: ' + err.message
+      }
+    };
+  }
+
+  if (!tripResp.ok) {
+    return {
+      error: {
+        status: tripResp.status === 404 ? 404 : 502,
+        message: tripResp.status === 404
+          ? 'Chuyến xe không tồn tại trên hệ thống!'
+          : 'Không thể xác thực thông tin chuyến xe từ trip-service!'
+      }
+    };
+  }
+
+  const tripJson = await tripResp.json();
+  const tripData = tripJson?.data;
+  const tripStatus = String(tripData?.status || '').toUpperCase();
+
+  if (tripStatus !== 'SCHEDULED') {
+    const statusMessages = {
+      DEPARTED: 'Chuyến xe đã xuất bến, không thể giữ chỗ hoặc đặt vé!',
+      COMPLETED: 'Chuyến xe đã hoàn thành, không thể đặt vé!',
+      CANCELLED: 'Chuyến xe đã bị hủy, không thể đặt vé!'
+    };
+    return {
+      error: {
+        status: 400,
+        message: statusMessages[tripStatus] || `Chuyến xe hiện không mở bán (trạng thái: ${tripStatus || 'UNKNOWN'})!`
+      }
+    };
+  }
+
+  const departTime = tripData?.departure_time ? new Date(tripData.departure_time) : null;
+  if (departTime && !Number.isNaN(departTime.getTime()) && departTime.getTime() <= Date.now()) {
+    return {
+      error: {
+        status: 400,
+        message: 'Chuyến xe đã quá giờ khởi hành, không thể giữ chỗ hoặc đặt vé!'
+      }
+    };
+  }
+
+  return { tripData };
+}
+
 // 1. Giữ chỗ tạm thời trong 10 phút (Seat Lock — chống InnoDB Deadlock)
 const holdSeats = async (req, res) => {
   const { trip_id, seat_codes, session_id } = req.body;
@@ -17,6 +74,15 @@ const holdSeats = async (req, res) => {
     return res.status(400).json({
       success: false,
       message: 'Danh sách ghế giữ chỗ không hợp lệ!'
+    });
+  }
+
+  // Kiểm tra chuyến còn SCHEDULED và chưa xuất bến/quá giờ trước khi cho giữ chỗ
+  const { error: tripCheckError } = await fetchAndValidateBookableTrip(trip_id);
+  if (tripCheckError) {
+    return res.status(tripCheckError.status).json({
+      success: false,
+      message: tripCheckError.message
     });
   }
 
@@ -157,32 +223,21 @@ const createBooking = async (req, res) => {
   const userId = req.user ? req.user.id : null;
   const seatCodes = seats.map(s => s.seat_code);
 
-  // 3.1. Lấy giá vé gốc thực tế từ trip-service (KHÔNG tin ticket_price gửi từ client)
-  const tripServiceUrl = process.env.TRIP_SERVICE_URL || 'http://localhost:5002';
-  let realUnitPrice = 0;
-  let routeLabel = '';
-  try {
-    const tripResp = await fetch(`${tripServiceUrl}/api/trips/${trip_id}`);
-    if (!tripResp.ok) {
-      return res.status(tripResp.status === 404 ? 404 : 502).json({
-        success: false,
-        message: tripResp.status === 404 ? 'Chuyến xe không tồn tại trên hệ thống!' : 'Không thể xác thực giá vé từ trip-service!'
-      });
-    }
-    const tripJson = await tripResp.json();
-    const tripData = tripJson?.data;
-    realUnitPrice = Number(tripData?.price || 0);
-    routeLabel = `${tripData?.origin_city || ''} - ${tripData?.destination_city || ''} ${tripData?.dest_station || ''}`.trim();
-    if (!realUnitPrice || realUnitPrice <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Giá vé chuyến xe không hợp lệ!'
-      });
-    }
-  } catch (err) {
-    return res.status(502).json({
+  // 3.1. Xác thực chuyến xe đang mở bán (SCHEDULED, chưa quá giờ) & lấy giá vé thực tế từ trip-service
+  const { tripData, error: tripError } = await fetchAndValidateBookableTrip(trip_id);
+  if (tripError) {
+    return res.status(tripError.status).json({
       success: false,
-      message: 'Không thể kết nối trip-service để xác thực giá vé: ' + err.message
+      message: tripError.message
+    });
+  }
+
+  const realUnitPrice = Number(tripData?.price || 0);
+  const routeLabel = `${tripData?.origin_city || ''} - ${tripData?.destination_city || ''} ${tripData?.dest_station || ''}`.trim();
+  if (!realUnitPrice || realUnitPrice <= 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Giá vé chuyến xe không hợp lệ!'
     });
   }
 

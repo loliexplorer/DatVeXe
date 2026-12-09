@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const tripController = require('../controllers/tripController');
 const reviewController = require('../controllers/reviewController');
-const { authenticateToken, optionalAuth } = require('../middlewares/authMiddleware');
+const { authenticateToken, optionalAuth, authenticateInternalOrDriverOrAdmin } = require('../middlewares/authMiddleware');
 const { authorizeRoles } = require('../middlewares/roleMiddleware');
 
 // Admin Dashboard: danh sách chuyến, xe, trạng thái và đánh giá
@@ -307,6 +307,6 @@ router.delete('/admin/trips/:id', authenticateToken, authorizeRoles('ADMIN'), tr
  *       200:
  *         description: Cập nhật trạng thái thành công
  */
-router.patch('/driver/trips/:id/status', authenticateToken, authorizeRoles('DRIVER', 'ADMIN'), tripController.updateTripStatus);
+router.patch('/driver/trips/:id/status', authenticateInternalOrDriverOrAdmin, tripController.updateTripStatus);
 
 module.exports = router;

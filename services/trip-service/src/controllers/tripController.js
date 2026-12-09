@@ -44,7 +44,7 @@ async function searchTrips(req, res) {
       JOIN stations s2 ON r.destination_station_id = s2.id
       JOIN buses b ON t.bus_id = b.id
       LEFT JOIN reviews rev ON t.id = rev.trip_id
-      WHERE t.status != 'CANCELLED'
+      WHERE t.status = 'SCHEDULED' AND t.departure_time > NOW()
     `;
     const params = [];
 
@@ -533,7 +533,13 @@ async function updateTripStatus(req, res) {
       });
     }
 
-    await pool.query('UPDATE trips SET status = ? WHERE id = ?', [status.toUpperCase(), tripId]);
+    const [result] = await pool.query('UPDATE trips SET status = ? WHERE id = ?', [status.toUpperCase(), tripId]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Không tìm thấy chuyến xe!'
+      });
+    }
 
     return res.status(200).json({
       success: true,
