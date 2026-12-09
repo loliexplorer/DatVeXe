@@ -66,6 +66,14 @@ const navItems = [
 
 const money = (value) => `${Number(value || 0).toLocaleString("vi-VN")} đ`;
 
+// Khai báo ngoài AdminDashboard: nếu định nghĩa bên trong, mỗi lần render React coi là component mới
+// -> unmount/mount lại toàn bộ bảng (mất focus, mất vị trí cuộn, chậm)
+const TableWrap = ({ children }) => (
+  <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="overflow-x-auto">{children}</div>
+  </div>
+);
+
 const StatCard = ({ title, value, note }) => (
   <section className="group relative overflow-hidden rounded-2xl border border-[#DAE5C7] bg-[#F8FAFC] p-5 shadow-[0_8px_24px_rgba(39,48,43,0.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(39,48,43,0.08)]">
     <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#B1D99A] via-[#B1D99A] to-[#DAE5C7]" />
@@ -105,6 +113,9 @@ const statusName = (status) =>
     REFUNDED: "Đã hoàn tiền",
     MAINTENANCE: "Bảo trì",
   })[status] || status;
+
+const API_GATEWAY =
+  import.meta.env.VITE_API_GATEWAY_URL || "http://localhost:8000";
 
 export default function AdminDashboard({
   user,
@@ -305,7 +316,7 @@ export default function AdminDashboard({
         setUsersError("");
 
         const response = await fetch(
-          "http://localhost:8000/api/users/admin/users",
+          `${API_GATEWAY}/api/users/admin/users`,
           {
             method: "GET",
             headers: {
@@ -362,7 +373,7 @@ export default function AdminDashboard({
         setTripsError("");
 
         const response = await fetch(
-          "http://localhost:8000/api/trips/admin/trips",
+          `${API_GATEWAY}/api/trips/admin/trips`,
           {
             method: "GET",
             headers: {
@@ -438,7 +449,7 @@ export default function AdminDashboard({
         setPaymentsError("");
 
         const response = await fetch(
-          "http://localhost:8000/api/payments/admin/payments",
+          `${API_GATEWAY}/api/payments/admin/payments`,
           {
             method: "GET",
             headers: {
@@ -515,7 +526,7 @@ export default function AdminDashboard({
         setBusesError("");
 
         const response = await fetch(
-          "http://localhost:8000/api/trips/admin/buses",
+          `${API_GATEWAY}/api/trips/admin/buses`,
           {
             method: "GET",
             headers: {
@@ -580,7 +591,7 @@ export default function AdminDashboard({
         setDashboardError("");
 
         const response = await fetch(
-          `http://localhost:8000/api/analytics/admin/dashboard?period=${dashboardPeriod}`,
+          `${API_GATEWAY}/api/analytics/admin/dashboard?period=${dashboardPeriod}`,
           {
             method: "GET",
             headers: {
@@ -633,7 +644,7 @@ export default function AdminDashboard({
         setRecentBookingsError("");
 
         const response = await fetch(
-          "http://localhost:8000/api/bookings/admin/bookings/recent",
+          `${API_GATEWAY}/api/bookings/admin/bookings/recent`,
           {
             method: "GET",
             headers: {
@@ -690,7 +701,7 @@ export default function AdminDashboard({
         setBookingsError("");
 
         const response = await fetch(
-          "http://localhost:8000/api/bookings/admin/bookings",
+          `${API_GATEWAY}/api/bookings/admin/bookings`,
           {
             method: "GET",
             headers: {
@@ -804,19 +815,19 @@ export default function AdminDashboard({
         };
         const [overviewRes, revenueRes, routesRes, driversRes] =
           await Promise.all([
-            fetch("http://localhost:8000/api/analytics/overview", {
+            fetch(`${API_GATEWAY}/api/analytics/overview`, {
               headers,
               signal: controller.signal,
             }),
             fetch(
-              `http://localhost:8000/api/analytics/revenue?${revenueParams.toString()}`,
+              `${API_GATEWAY}/api/analytics/revenue?${revenueParams.toString()}`,
               { headers, signal: controller.signal },
             ),
-            fetch("http://localhost:8000/api/analytics/top-routes", {
+            fetch(`${API_GATEWAY}/api/analytics/top-routes`, {
               headers,
               signal: controller.signal,
             }),
-            fetch("http://localhost:8000/api/analytics/driver-performance", {
+            fetch(`${API_GATEWAY}/api/analytics/driver-performance`, {
               headers,
               signal: controller.signal,
             }),
@@ -884,7 +895,7 @@ export default function AdminDashboard({
         setNotificationsLoading(true);
         setNotificationsError("");
         const response = await fetch(
-          "http://localhost:8000/api/notifications/history",
+          `${API_GATEWAY}/api/notifications/history`,
           {
             method: "GET",
             headers: {
@@ -940,7 +951,7 @@ export default function AdminDashboard({
         if (reviewSearch) params.set("search", reviewSearch);
 
         const response = await fetch(
-          `http://localhost:8000/api/trips/admin/reviews?${params.toString()}`,
+          `${API_GATEWAY}/api/trips/admin/reviews?${params.toString()}`,
           {
             method: "GET",
             headers: {
@@ -997,7 +1008,7 @@ export default function AdminDashboard({
         setVouchersLoading(true);
         setVouchersError("");
         const response = await fetch(
-          "http://localhost:8000/api/vouchers/admin",
+          `${API_GATEWAY}/api/vouchers/admin`,
           {
             headers: { Authorization: `Bearer ${authToken}` },
             signal: controller.signal,
@@ -1061,7 +1072,7 @@ export default function AdminDashboard({
         start_date: voucherForm.start_date.replace("T", " ") + ":00",
         end_date: voucherForm.end_date.replace("T", " ") + ":00",
       };
-      const response = await fetch("http://localhost:8000/api/vouchers", {
+      const response = await fetch(`${API_GATEWAY}/api/vouchers`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${authToken}`,
@@ -1102,7 +1113,7 @@ export default function AdminDashboard({
     try {
       setDeactivatingVoucherId(voucher.id);
       const response = await fetch(
-        `http://localhost:8000/api/vouchers/${voucher.id}`,
+        `${API_GATEWAY}/api/vouchers/${voucher.id}`,
         { method: "DELETE", headers: { Authorization: `Bearer ${authToken}` } },
       );
       const result = await response.json();
@@ -1254,7 +1265,7 @@ export default function AdminDashboard({
       setNotice("");
 
       const response = await fetch(
-        `http://localhost:8000/api/trips/admin/buses/${id}/status`,
+        `${API_GATEWAY}/api/trips/admin/buses/${id}/status`,
         {
           method: "PATCH",
           headers: {
@@ -1295,7 +1306,7 @@ export default function AdminDashboard({
       setCreatingDriver(true);
       setDriverFormError("");
       const response = await fetch(
-        "http://localhost:8000/api/users/admin/drivers",
+        `${API_GATEWAY}/api/users/admin/drivers`,
         {
           method: "POST",
           headers: {
@@ -1355,7 +1366,7 @@ export default function AdminDashboard({
       setNotice("");
 
       const response = await fetch(
-        `http://localhost:8000/api/users/admin/users/${id}/status`,
+        `${API_GATEWAY}/api/users/admin/users/${id}/status`,
         {
           method: "PATCH",
           headers: {
@@ -1417,7 +1428,7 @@ export default function AdminDashboard({
       setNotice("");
 
       const response = await fetch(
-        `http://localhost:8000/api/users/admin/users/${id}`,
+        `${API_GATEWAY}/api/users/admin/users/${id}`,
         {
           method: "DELETE",
           headers: {
@@ -1454,7 +1465,7 @@ export default function AdminDashboard({
       setNotice("");
 
       const response = await fetch(
-        `http://localhost:8000/api/trips/admin/trips/${id}/status`,
+        `${API_GATEWAY}/api/trips/admin/trips/${id}/status`,
         {
           method: "PATCH",
           headers: {
@@ -1490,7 +1501,8 @@ export default function AdminDashboard({
     }
   };
 
-  const SidebarContent = () => (
+  // Hàm render (không phải component) vì cần dùng state của AdminDashboard; gọi bằng renderSidebarContent()
+  const renderSidebarContent = () => (
     <>
       <div className="flex min-h-24 items-center gap-4 border-b border-white/10 px-5">
         {/* Đặt logo PNG tại client-web/public/logo.png */}
@@ -1616,16 +1628,6 @@ export default function AdminDashboard({
     </>
   );
 
-  const TableWrap = ({ children }) => (
-    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="overflow-x-auto">{children}</div>
-    </div>
-  );
-
-  const Empty = ({ text }) => (
-    <div className="p-10 text-center text-sm text-slate-500">{text}</div>
-  );
-
   return (
     <div className="min-h-screen bg-[#F4F3EE] text-[#054241]">
       {mobileOpen && (
@@ -1641,7 +1643,7 @@ export default function AdminDashboard({
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <SidebarContent />
+        {renderSidebarContent()}
       </aside>
 
       <div className="min-h-screen lg:pl-64">

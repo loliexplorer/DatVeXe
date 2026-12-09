@@ -48,7 +48,7 @@ export default function RideCheckInModal({ isOpen, onClose, ride, onCheckedIn })
     setScanMessage(null);
 
     try {
-      const res = await checkInTicketApi(qrToSend);
+      const res = await checkInTicketApi(qrToSend, ride.tripId);
       const checkedTicket = res.data;
       setScanMessage({
         type: 'success',

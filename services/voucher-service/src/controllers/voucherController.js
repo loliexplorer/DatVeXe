@@ -257,14 +257,52 @@ const redeemPointsToVoucher = async (req, res) => {
     });
   }
 
+  if (!Number.isInteger(points)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Số điểm quy đổi phải là số nguyên!'
+    });
+  }
+
   // Tỷ lệ quy đổi: 1 điểm = 50 VNĐ
   const discountValue = points * 50;
   const generatedCode = `VIP${userId}-${Date.now().toString(36).toUpperCase().slice(-5)}`;
   const startDate = new Date();
   const endDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // Hạn 30 ngày
 
+  const userServiceUrl = process.env.USER_SERVICE_URL || 'http://localhost:5001';
+  const internalHeaders = {
+    'Content-Type': 'application/json',
+    'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@'
+  };
+  const changePoints = (points_change, description) =>
+    fetch(`${userServiceUrl}/api/users/loyalty-points`, {
+      method: 'POST',
+      headers: internalHeaders,
+      body: JSON.stringify({ user_id: userId, points_change, action_type: 'REDEEM_DISCOUNT', description })
+    });
+
+  // Bước 1: trừ điểm bên user-service (user-service kiểm tra số dư, từ chối nếu không đủ)
   try {
-    const [result] = await pool.execute(
+    const deductResp = await changePoints(-points, `Đổi ${points} điểm lấy voucher ${generatedCode}`);
+    const deductData = await deductResp.json().catch(() => ({}));
+    if (!deductResp.ok || deductData.success === false) {
+      return res.status(deductResp.status === 400 ? 400 : 502).json({
+        success: false,
+        message: deductData.message || 'Không trừ được điểm hội viên, vui lòng thử lại!'
+      });
+    }
+  } catch (err) {
+    return res.status(502).json({
+      success: false,
+      message: 'Không kết nối được User Service để trừ điểm: ' + err.message
+    });
+  }
+
+  // Bước 2: tạo voucher; nếu lỗi thì hoàn lại số điểm vừa trừ
+  let result;
+  try {
+    [result] = await pool.execute(
       `INSERT INTO vouchers
        (code, title, description, discount_type, discount_value, min_order_amount, usage_limit, start_date, end_date, is_active)
        VALUES (?, ?, ?, 'FIXED', ?, 0, 1, ?, ?, TRUE)`,
@@ -277,24 +315,27 @@ const redeemPointsToVoucher = async (req, res) => {
         endDate
       ]
     );
-
-    return res.status(201).json({
-      success: true,
-      message: `Quy đổi thành công ${points} điểm thành mã giảm giá ${generatedCode} trị giá ${discountValue.toLocaleString('vi-VN')} VNĐ!`,
-      data: {
-        voucher_id: result.insertId,
-        code: generatedCode,
-        discount_value: discountValue,
-        points_used: points,
-        expires_at: endDate
-      }
-    });
   } catch (error) {
+    await changePoints(points, `Hoàn ${points} điểm do tạo voucher thất bại`).catch((e) =>
+      console.error(`[Redeem] Không hoàn được ${points} điểm cho user ${userId}:`, e.message)
+    );
     return res.status(500).json({
       success: false,
-      message: 'Lỗi server khi đổi điểm lấy voucher: ' + error.message
+      message: 'Lỗi server khi đổi điểm lấy voucher (điểm đã được hoàn lại): ' + error.message
     });
   }
+
+  return res.status(201).json({
+    success: true,
+    message: `Quy đổi thành công ${points} điểm thành mã giảm giá ${generatedCode} trị giá ${discountValue.toLocaleString('vi-VN')} VNĐ!`,
+    data: {
+      voucher_id: result.insertId,
+      code: generatedCode,
+      discount_value: discountValue,
+      points_used: points,
+      expires_at: endDate
+    }
+  });
 };
 
 // 5. Admin tạo mã khuyến mãi mới

@@ -55,7 +55,7 @@ CREATE TABLE `users` (
     `membership_tier` ENUM('BRONZE', 'SILVER', 'GOLD') DEFAULT 'BRONZE',
     `loyalty_points` INT DEFAULT 0,
     `is_active` BOOLEAN DEFAULT TRUE,
-    `deleted_at` DATETIME NULL DEFAULT NULL COMMENT 'Thoi diem xoa mem tai khoan; NULL = chua bi xoa',
+    `deleted_at` DATETIME NULL DEFAULT NULL,
     `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT `fk_users_role` FOREIGN KEY (`role_id`) REFERENCES `roles` (`id`) ON DELETE RESTRICT
@@ -116,6 +116,7 @@ INSERT INTO `loyalty_history` (`user_id`, `points_change`, `action_type`, `descr
 CREATE DATABASE IF NOT EXISTS `trip_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE `trip_db`;
 
+DROP TABLE IF EXISTS `trip_live_locations`;
 DROP TABLE IF EXISTS `reviews`;
 DROP TABLE IF EXISTS `trips`;
 DROP TABLE IF EXISTS `seats`;
@@ -192,6 +193,18 @@ CREATE TABLE `reviews` (
     `comment` TEXT NULL,
     `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_review_trip` FOREIGN KEY (`trip_id`) REFERENCES `trips` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 7. Bảng lưu vị trí GPS trực tiếp của chuyến xe (tài xế phát -> khách hàng xem)
+CREATE TABLE `trip_live_locations` (
+    `trip_id` INT PRIMARY KEY,
+    `driver_id` INT NULL,
+    `latitude` DECIMAL(10, 7) NOT NULL,
+    `longitude` DECIMAL(10, 7) NOT NULL,
+    `speed_kmh` DECIMAL(5, 2) NOT NULL DEFAULT 0,
+    `heading` DECIMAL(5, 2) NULL,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT `fk_live_loc_trip` FOREIGN KEY (`trip_id`) REFERENCES `trips` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================

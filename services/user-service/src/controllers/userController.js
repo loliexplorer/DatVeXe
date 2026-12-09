@@ -233,47 +233,79 @@ async function updateLoyaltyPoints(req, res) {
       });
     }
 
-    const [userRows] = await pool.query(
-      `SELECT loyalty_points
-       FROM users
-       WHERE id = ? AND deleted_at IS NULL
-       LIMIT 1`,
-      [user_id],
-    );
-
-    if (userRows.length === 0) {
-      return res.status(404).json({
+    const change = parseInt(points_change, 10);
+    if (!Number.isInteger(change)) {
+      return res.status(400).json({
         success: false,
-        message: "Người dùng không tồn tại hoặc tài khoản đã bị xóa!",
+        message: "points_change phải là số nguyên!",
       });
     }
 
-    const newTotalPoints = Math.max(
-      0,
-      (userRows[0].loyalty_points || 0) + parseInt(points_change, 10),
-    );
-
+    // Khóa dòng user trong transaction để 2 lần trừ điểm đồng thời không cùng đọc số dư cũ
+    const connection = await pool.getConnection();
+    let newTotalPoints;
     let newTier = "BRONZE";
+    try {
+      await connection.beginTransaction();
 
-    if (newTotalPoints >= 1500) {
-      newTier = "GOLD";
-    } else if (newTotalPoints >= 500) {
-      newTier = "SILVER";
+      const [userRows] = await connection.query(
+        `SELECT loyalty_points
+         FROM users
+         WHERE id = ? AND deleted_at IS NULL
+         LIMIT 1
+         FOR UPDATE`,
+        [user_id],
+      );
+
+      if (userRows.length === 0) {
+        await connection.rollback();
+        return res.status(404).json({
+          success: false,
+          message: "Người dùng không tồn tại hoặc tài khoản đã bị xóa!",
+        });
+      }
+
+      const currentPoints = userRows[0].loyalty_points || 0;
+      // Tiêu điểm (số âm) phải đủ số dư, không được âm rồi bị làm tròn về 0
+      if (change < 0 && currentPoints + change < 0) {
+        await connection.rollback();
+        return res.status(400).json({
+          success: false,
+          insufficient_points: true,
+          message: `Không đủ điểm! Hiện có ${currentPoints} điểm, cần ${-change} điểm.`,
+          data: { current_points: currentPoints },
+        });
+      }
+
+      newTotalPoints = Math.max(0, currentPoints + change);
+
+      if (newTotalPoints >= 1500) {
+        newTier = "GOLD";
+      } else if (newTotalPoints >= 500) {
+        newTier = "SILVER";
+      }
+
+      await connection.query(
+        `INSERT INTO loyalty_history
+         (user_id, points_change, action_type, description)
+         VALUES (?, ?, ?, ?)`,
+        [user_id, change, action_type, description || null],
+      );
+
+      await connection.query(
+        `UPDATE users
+         SET loyalty_points = ?, membership_tier = ?
+         WHERE id = ? AND deleted_at IS NULL`,
+        [newTotalPoints, newTier, user_id],
+      );
+
+      await connection.commit();
+    } catch (txError) {
+      await connection.rollback();
+      throw txError;
+    } finally {
+      connection.release();
     }
-
-    await pool.query(
-      `INSERT INTO loyalty_history
-       (user_id, points_change, action_type, description)
-       VALUES (?, ?, ?, ?)`,
-      [user_id, points_change, action_type, description || null],
-    );
-
-    await pool.query(
-      `UPDATE users
-       SET loyalty_points = ?, membership_tier = ?
-       WHERE id = ? AND deleted_at IS NULL`,
-      [newTotalPoints, newTier, user_id],
-    );
 
     return res.status(200).json({
       success: true,

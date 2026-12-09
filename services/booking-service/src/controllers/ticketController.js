@@ -2,7 +2,7 @@ const pool = require('../config/db');
 
 // 1. Tài xế quét mã QR soát vé hành khách lên xe
 const checkInTicket = async (req, res) => {
-  const { qr_code } = req.body;
+  const { qr_code, trip_id } = req.body;
   const driverId = req.user ? req.user.id : null;
 
   if (!qr_code) {
@@ -37,6 +37,22 @@ const checkInTicket = async (req, res) => {
       });
     }
 
+    // Chỉ vé đã thanh toán (CONFIRMED) mới được lên xe; đơn PENDING là chưa trả tiền
+    if (ticket.booking_status !== 'CONFIRMED') {
+      return res.status(400).json({
+        success: false,
+        message: `Vé ghế [${ticket.seat_code}] chưa được thanh toán (trạng thái: ${ticket.booking_status}). Không được phép lên xe!`
+      });
+    }
+
+    // Tài xế gửi kèm chuyến đang soát -> từ chối vé của chuyến/ngày khác
+    if (trip_id !== undefined && trip_id !== null && trip_id !== '' && Number(ticket.trip_id) !== Number(trip_id)) {
+      return res.status(400).json({
+        success: false,
+        message: `Vé ghế [${ticket.seat_code}] thuộc chuyến #${ticket.trip_id}, không phải chuyến #${trip_id} đang soát vé!`
+      });
+    }
+
     if (ticket.check_in_status === 'CHECKED_IN') {
       return res.status(400).json({
         success: false,
@@ -51,13 +67,20 @@ const checkInTicket = async (req, res) => {
       });
     }
 
-    // Cập nhật trạng thái check-in
-    await pool.execute(
+    // Cập nhật trạng thái check-in (điều kiện chưa CHECKED_IN để 2 lần quét đồng thời không cùng thành công)
+    const [updateResult] = await pool.execute(
       `UPDATE tickets 
        SET check_in_status = 'CHECKED_IN', checked_in_at = NOW(), checked_in_by = ? 
-       WHERE id = ?`,
+       WHERE id = ? AND (check_in_status IS NULL OR check_in_status <> 'CHECKED_IN')`,
       [driverId, ticket.id]
     );
+    if (updateResult.affectedRows === 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Cảnh báo: Vé ghế [${ticket.seat_code}] đã được check-in trước đó!`,
+        data: { ticket_id: ticket.id, seat_code: ticket.seat_code, already_checked_in: true }
+      });
+    }
 
     const [updated] = await pool.execute(
       'SELECT id, seat_code, passenger_name, check_in_status, checked_in_at FROM tickets WHERE id = ?',

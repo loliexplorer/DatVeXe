@@ -10,6 +10,7 @@ import {
   changePasswordApi,
   getLoyaltyHistoryApi
 } from '../../services/userApi';
+import { redeemPointsApi } from '../../services/busApi';
 
 export default function UserProfileModal({ 
   isOpen, 
@@ -38,6 +39,11 @@ export default function UserProfileModal({
   const [loyaltyHistory, setLoyaltyHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
+  // Đổi điểm lấy voucher
+  const [redeemPoints, setRedeemPoints] = useState(500);
+  const [isRedeeming, setIsRedeeming] = useState(false);
+  const [redeemResult, setRedeemResult] = useState(null);
+
   useEffect(() => {
     if (currentUser) {
       setFullName(currentUser.fullName || '');
@@ -64,6 +70,33 @@ export default function UserProfileModal({
         .finally(() => setLoadingHistory(false));
     }
   }, [isOpen, currentUser, activeTab]);
+
+  const handleRedeemPoints = async () => {
+    const pts = Number(redeemPoints);
+    setRedeemResult(null);
+    if (!Number.isInteger(pts) || pts < 500) {
+      setRedeemResult({ type: 'error', text: 'Số điểm quy đổi tối thiểu là 500 điểm.' });
+      return;
+    }
+    if (pts > (currentUser?.loyaltyPoints ?? 0)) {
+      setRedeemResult({ type: 'error', text: `Bạn chỉ có ${currentUser?.loyaltyPoints ?? 0} điểm.` });
+      return;
+    }
+    setIsRedeeming(true);
+    try {
+      const res = await redeemPointsApi(pts);
+      setRedeemResult({ type: 'success', text: res.message, code: res.data?.code });
+      // Cập nhật lại số điểm & lịch sử sau khi trừ
+      const freshUser = await getProfileApi().catch(() => null);
+      if (freshUser && onUpdateUser) onUpdateUser(freshUser);
+      const history = await getLoyaltyHistoryApi().catch(() => null);
+      if (history) setLoyaltyHistory(history.data || []);
+    } catch (err) {
+      setRedeemResult({ type: 'error', text: err.message || 'Không thể đổi điểm lúc này!' });
+    } finally {
+      setIsRedeeming(false);
+    }
+  };
 
   if (!isOpen || !currentUser) return null;
 
@@ -438,6 +471,46 @@ export default function UserProfileModal({
                     )}
                   </p>
                 </div>
+              </div>
+
+              {/* Đổi điểm lấy voucher (1 điểm = 50đ, tối thiểu 500 điểm) */}
+              <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/60 space-y-2.5">
+                <h5 className="font-bold text-xs text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                  <Gift className="w-4 h-4 text-brand-600" /> Đổi điểm lấy voucher
+                </h5>
+                <p className="text-[11px] text-slate-600">1 điểm = 50đ • Tối thiểu 500 điểm • Voucher dùng 1 lần, hạn 30 ngày.</p>
+                <div className="flex gap-2">
+                  <input
+                    type="number"
+                    min={500}
+                    step={100}
+                    value={redeemPoints}
+                    onChange={(e) => setRedeemPoints(e.target.value)}
+                    className="w-32 px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold outline-none focus:border-brand-500 bg-white"
+                  />
+                  <span className="self-center text-xs text-slate-600">
+                    = <strong>{(Number(redeemPoints || 0) * 50).toLocaleString('vi-VN')}đ</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRedeemPoints}
+                    disabled={isRedeeming || points < 500}
+                    className="ml-auto px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white font-bold text-xs"
+                  >
+                    {isRedeeming ? 'Đang đổi...' : 'Đổi điểm'}
+                  </button>
+                </div>
+                {points < 500 && (
+                  <p className="text-[11px] text-slate-500">Bạn cần ít nhất 500 điểm để đổi voucher.</p>
+                )}
+                {redeemResult && (
+                  <p className={`text-xs font-semibold ${redeemResult.type === 'success' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    {redeemResult.text}
+                    {redeemResult.code && (
+                      <span className="block mt-1 font-mono text-sm text-slate-900">Mã: {redeemResult.code}</span>
+                    )}
+                  </p>
+                )}
               </div>
 
               {/* Bảng so sánh quyền lợi 3 mức Hội viên */}

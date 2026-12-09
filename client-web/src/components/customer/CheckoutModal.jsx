@@ -89,6 +89,9 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
     return () => clearInterval(timer);
   }, [timeLeft]);
 
+  // Hết 10 phút giữ chỗ: server đã nhả ghế (seat_locks hết hạn) -> không cho thanh toán tiếp
+  const isExpired = timeLeft <= 0;
+
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
   const formattedTime = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
@@ -123,7 +126,7 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
   // Bước 1 -> Bước 2: Chỉ lấy thông tin QR / MB Bank để hiển thị (CHƯA ghi đơn vào booking_db)
   const handleProceedToPayment = async (e) => {
     e.preventDefault();
-    if (holdFailed) return;
+    if (holdFailed || isExpired) return;
     setErrorMessage('');
     if (!fullName.trim() || !phone.trim() || !email.trim()) {
       setErrorMessage("Vui lòng điền đầy đủ họ tên, số điện thoại và email!");
@@ -147,6 +150,10 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
 
   // Bước 2 -> Hoàn tất: Chỉ khi bấm "Tôi đã thanh toán" mới tạo đơn thật + xác nhận thanh toán + gửi email QR
   const handleConfirmPaid = async () => {
+    if (isExpired) {
+      setErrorMessage('Đã hết thời gian giữ chỗ. Vui lòng chọn lại ghế để đặt vé.');
+      return;
+    }
     setIsProcessing(true);
     setErrorMessage('');
     try {
@@ -262,6 +269,21 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
         </div>
 
         {/* Thanh đếm ngược giữ chỗ */}
+        {isExpired ? (
+          <div className="bg-rose-50 border-b border-rose-200 px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-rose-700 text-xs font-semibold">
+            <div className="flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Đã hết 10 phút giữ chỗ, ghế đã được nhả cho khách khác. Vui lòng chọn lại ghế.</span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold shrink-0"
+            >
+              Chọn lại ghế
+            </button>
+          </div>
+        ) : (
         <div className="bg-amber-50 border-b border-amber-200/60 px-6 py-2.5 flex items-center justify-between text-amber-800 text-xs font-semibold">
           <div className="flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-amber-600 animate-pulse" />
@@ -271,6 +293,7 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
             {formattedTime}
           </span>
         </div>
+        )}
 
         {errorMessage && (
           <div className="mx-6 mt-4 p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-semibold flex items-center gap-2">
@@ -453,7 +476,7 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={isProcessing || holdFailed}
+                disabled={isProcessing || holdFailed || isExpired}
                 className="w-full py-4 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-700 hover:to-brand-600 disabled:opacity-60 text-white font-black text-base shadow-lg shadow-brand-500/30 flex items-center justify-center gap-2 transition-all"
               >
                 {isProcessing ? (
@@ -576,7 +599,7 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
               </button>
               <button
                 type="button"
-                disabled={isProcessing}
+                disabled={isProcessing || isExpired}
                 onClick={handleConfirmPaid}
                 className="flex-1 py-3.5 rounded-xl bg-gradient-to-r from-brand-600 to-emerald-600 hover:from-brand-700 hover:to-emerald-700 disabled:opacity-60 text-white font-black text-sm shadow-lg shadow-brand-500/30 flex items-center justify-center gap-2 transition-all"
               >

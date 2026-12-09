@@ -151,10 +151,11 @@ export async function cancelBookingApi(bookingId) {
   });
 }
 
-export async function checkInTicketApi(qr_code) {
+export async function checkInTicketApi(qr_code, trip_id) {
   return requestJson('/api/tickets/check-in', {
     method: 'PATCH',
-    body: { qr_code },
+    // trip_id: chuyến tài xế đang soát -> backend từ chối vé của chuyến khác
+    body: trip_id ? { qr_code, trip_id } : { qr_code },
     auth: true
   });
 }
@@ -168,6 +169,15 @@ export async function getTripTicketsApi(tripId) {
 }
 
 // === VOUCHER SERVICE ===
+// Đổi điểm hội viên lấy voucher cá nhân (voucher-service trừ điểm qua user-service)
+export async function redeemPointsApi(points_to_redeem) {
+  return requestJson('/api/vouchers/redeem-points', {
+    method: 'POST',
+    body: { points_to_redeem },
+    auth: true
+  });
+}
+
 export async function validateVoucherApi({ code, order_amount, route_name }) {
   return requestJson('/api/vouchers/validate', {
     method: 'POST',
