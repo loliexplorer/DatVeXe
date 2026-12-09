@@ -620,10 +620,17 @@ const confirmBooking = async (req, res) => {
       ? new Date(booking.refundable_until)
       : new Date(Date.now() + refundWindowMinutes * 60 * 1000);
 
-    await pool.execute(
-      'UPDATE bookings SET status = "CONFIRMED", refundable_until = ?, updated_at = NOW() WHERE id = ?',
+    // Điều kiện status != CANCELLED: không "hồi sinh" đơn vừa bị worker hủy do quá hạn (ghế đã được giải phóng)
+    const [confirmResult] = await pool.execute(
+      'UPDATE bookings SET status = "CONFIRMED", refundable_until = ?, updated_at = NOW() WHERE id = ? AND status <> "CANCELLED"',
       [refundableUntil, id]
     );
+    if (confirmResult.affectedRows === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Không thể xác nhận đơn vé đã bị hủy!'
+      });
+    }
 
     return res.status(200).json({
       success: true,

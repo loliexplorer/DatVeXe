@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $Root       = Split-Path -Parent $PSScriptRoot
 $LogDir     = Join-Path $Root 'logs'
 $DbPassword = ''   # MySQL root password (Laragon default is empty)
-$SharedJwt  = 'EcoBusSuperSecretKey2026ServiceOrientedArch!@#'
+$SharedJwt  = 'EcoBusSuperSecretKey2026ServiceOrientedArch!@'
 
 $Services = @(
   @{ Name = 'user-service';         Port = 5001 },
@@ -147,6 +147,20 @@ foreach ($svc in $Services) {
       -replace '^DB_PASSWORD=$', "DB_PASSWORD=$DbPassword" |
       Set-Content -Encoding ASCII $envFile
     Write-Host "         created $($svc.Name)\.env"
+  } else {
+    # .env cu: bo sung cac bien moi co trong .env.example ma .env chua co (khong doi gia tri dang dung)
+    $existingKeys = @(Get-Content $envFile | ForEach-Object {
+      if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') { $Matches[1] }
+    })
+    $missingLines = @(Get-Content (Join-Path $dir '.env.example') | Where-Object {
+      ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=') -and ($existingKeys -notcontains $Matches[1])
+    })
+    if ($missingLines.Count -gt 0) {
+      $text = "`r`n" + ($missingLines -join "`r`n") + "`r`n"
+      [System.IO.File]::AppendAllText($envFile, $text, (New-Object System.Text.UTF8Encoding($false)))
+      $names = ($missingLines | ForEach-Object { ($_ -split '=', 2)[0].Trim() }) -join ', '
+      Write-Host "         added to $($svc.Name)\.env: $names"
+    }
   }
 
   # Dependencies (first run only)

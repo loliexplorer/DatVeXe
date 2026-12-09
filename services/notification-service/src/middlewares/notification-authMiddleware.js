@@ -8,7 +8,7 @@ function authenticateToken(req, res, next) {
     return res.status(401).json({ success: false, message: 'Vui lòng đăng nhập để tiếp tục.' });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@#', (error, user) => {
+  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@', (error, user) => {
     if (error) {
       return res.status(403).json({ success: false, message: 'Mã xác thực không hợp lệ hoặc đã hết hạn.' });
     }
@@ -43,7 +43,7 @@ function authenticateInternalOrAdmin(req, res, next) {
     return res.status(401).json({ success: false, message: 'API nội bộ yêu cầu x-internal-key hoặc quyền ADMIN!' });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@#', (error, user) => {
+  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@', (error, user) => {
     if (error || !user || String(user.role || '').toUpperCase() !== 'ADMIN') {
       return res.status(403).json({ success: false, message: 'Chỉ dịch vụ nội bộ hoặc Quản trị viên (ADMIN) mới có quyền gửi thông báo này!' });
     }

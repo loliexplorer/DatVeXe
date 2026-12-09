@@ -11,7 +11,7 @@ function generateToken(user) {
       role: user.role_name || user.role,
       membershipTier: user.membership_tier,
     },
-    process.env.JWT_SECRET || "EcoBusSuperSecretKey2026ServiceOrientedArch!@#",
+    process.env.JWT_SECRET || "EcoBusSuperSecretKey2026ServiceOrientedArch!@",
     { expiresIn: process.env.JWT_EXPIRES_IN || "24h" },
   );
 }

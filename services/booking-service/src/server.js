@@ -128,7 +128,7 @@ async function settleExpiredRefundPoints() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@#'
+            'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@'
           },
           body: JSON.stringify({
             user_id: b.user_id,
@@ -151,6 +151,48 @@ async function settleExpiredRefundPoints() {
   }
 }
 
+// Worker tự hủy các đơn PENDING quá hạn (thanh toán thất bại / bỏ dở) để giải phóng ghế
+async function expireStalePendingBookings() {
+  const expireMinutes = Number(process.env.PENDING_EXPIRE_MINUTES) || 15;
+  try {
+    const [staleBookings] = await pool.query(
+      `SELECT id, booking_code
+       FROM bookings
+       WHERE status = 'PENDING'
+         AND created_at < (NOW() - INTERVAL ? MINUTE)
+       LIMIT 50`,
+      [expireMinutes]
+    );
+
+    for (const b of staleBookings) {
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        // Chỉ hủy nếu đơn vẫn đang PENDING (tránh ghi đè đơn vừa được xác nhận thanh toán)
+        const [result] = await connection.execute(
+          `UPDATE bookings SET status = 'CANCELLED', updated_at = NOW()
+           WHERE id = ? AND status = 'PENDING'`,
+          [b.id]
+        );
+        if (result.affectedRows > 0) {
+          await connection.execute('UPDATE tickets SET seat_active = NULL WHERE booking_id = ?', [b.id]);
+        }
+        await connection.commit();
+        if (result.affectedRows > 0) {
+          console.log(`🧹 [booking-service] Expired unpaid booking ${b.booking_code} (PENDING > ${expireMinutes} min), seats released`);
+        }
+      } catch (err) {
+        await connection.rollback();
+        console.warn(`⚠️ [booking-service] Failed to expire booking ${b.booking_code}:`, err.message);
+      } finally {
+        connection.release();
+      }
+    }
+  } catch (err) {
+    console.error('❌ [booking-service] expireStalePendingBookings error:', err.message);
+  }
+}
+
 app.listen(PORT, async () => {
   console.log(`🚀 [booking-service] is running on http://localhost:${PORT}`);
   console.log(`📑 [booking-service] Swagger UI documentation: http://localhost:${PORT}/api-docs`);
@@ -158,4 +200,7 @@ app.listen(PORT, async () => {
   // Kiểm tra cộng điểm mỗi 15 giây
   setInterval(settleExpiredRefundPoints, 15000);
   settleExpiredRefundPoints();
+  // Hủy đơn PENDING quá hạn mỗi 60 giây
+  setInterval(expireStalePendingBookings, 60000);
+  expireStalePendingBookings();
 });

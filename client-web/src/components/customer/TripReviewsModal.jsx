@@ -94,7 +94,7 @@ export default function TripReviewsModal({ isOpen, onClose, trip, reviews = [], 
               <div className="flex items-center justify-between mb-1.5">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full bg-brand-100 text-brand-800 font-bold flex items-center justify-center text-xs">
-                    {rev.userName.charAt(0)}
+                    {(rev.userName || "?").charAt(0)}
                   </div>
                   <div>
                     <span className="text-xs font-bold text-slate-800 block leading-tight">{rev.userName}</span>

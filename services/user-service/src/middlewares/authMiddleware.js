@@ -13,7 +13,7 @@ function authenticateToken(req, res, next) {
     });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@#', (err, user) => {
+  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@', (err, user) => {
     if (err) {
       return res.status(403).json({
         success: false,
@@ -48,7 +48,7 @@ function authenticateInternalOrAdmin(req, res, next) {
     });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@#', (err, user) => {
+  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@', (err, user) => {
     if (err || !user || String(user.role).toUpperCase() !== 'ADMIN') {
       return res.status(403).json({
         success: false,

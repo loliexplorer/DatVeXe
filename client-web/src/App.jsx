@@ -172,7 +172,11 @@ export default function App() {
     setHasSearched(true);
     setExpandedTripId(null);
     setSelectedSeats([]);
-    await loadTrips({ origin: params.origin, destination: params.destination });
+    await loadTrips({
+      origin: params.origin,
+      destination: params.destination,
+      departDate: params.departDate,
+    });
     setTimeout(() => {
       document
         .getElementById("search-results")
@@ -268,18 +272,22 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // Chuẩn hóa danh sách đánh giá từ trip-service (API trả về customer_name)
+  const formatReviews = (data) =>
+    (data?.reviews || []).map((r) => ({
+      id: r.id,
+      userName: r.customer_name || r.user_name || "Hành khách GreenC",
+      rating: r.rating,
+      date: new Date(r.created_at).toLocaleDateString("vi-VN"),
+      comment: r.comment,
+    }));
+
   // Mở modal đánh giá và tải review thật từ trip-service
   const handleOpenReviews = async (trip) => {
     setReviewTrip(trip);
     try {
       const data = await getTripReviewsApi(trip.id);
-      const formatted = (data?.reviews || []).map((r) => ({
-        id: r.id,
-        userName: r.user_name,
-        rating: r.rating,
-        date: new Date(r.created_at).toLocaleDateString("vi-VN"),
-        comment: r.comment,
-      }));
+      const formatted = formatReviews(data);
       setReviewsMap((prev) => ({ ...prev, [trip.id]: formatted }));
     } catch (err) {
       console.error("Lỗi tải đánh giá:", err);
@@ -290,13 +298,7 @@ export default function App() {
   const handleAddReview = async (tripId, { rating, comment }) => {
     await addTripReviewApi(tripId, { rating, comment });
     const data = await getTripReviewsApi(tripId);
-    const formatted = (data?.reviews || []).map((r) => ({
-      id: r.id,
-      userName: r.user_name,
-      rating: r.rating,
-      date: new Date(r.created_at).toLocaleDateString("vi-VN"),
-      comment: r.comment,
-    }));
+    const formatted = formatReviews(data);
     setReviewsMap((prev) => ({ ...prev, [tripId]: formatted }));
     setTrips((prev) =>
       prev.map((t) =>

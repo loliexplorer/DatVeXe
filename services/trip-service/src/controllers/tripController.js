@@ -60,6 +60,12 @@ async function searchTrips(req, res) {
       params.push(`%${destination.trim()}%`, `%${destination.trim()}%`);
     }
 
+    // Lọc theo Ngày khởi hành (YYYY-MM-DD); giá trị sai định dạng thì bỏ qua
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) {
+      query += ` AND DATE(t.departure_time) = ?`;
+      params.push(String(date).trim());
+    }
+
     // Lọc theo Loại xe
     if (bus_type && bus_type !== 'ALL') {
       query += ` AND b.bus_type = ?`;

@@ -36,6 +36,8 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
   const sessionIdRef = useRef(`sess_${currentUser?.id || 'guest'}_${Date.now()}`);
   const isCompletedRef = useRef(false);
   const hasHeldRef = useRef(false);
+  // Đơn đã tạo ở lần bấm trước (nếu bước thanh toán lỗi, bấm lại sẽ dùng lại đơn này thay vì tạo đơn mới)
+  const createdBookingRef = useRef(null);
 
   // Countdown timer: 10 phút (600s)
   const [timeLeft, setTimeLeft] = useState(600);
@@ -148,31 +150,36 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
     setIsProcessing(true);
     setErrorMessage('');
     try {
-      const bookingRes = await createBookingApi({
-        trip_id: trip.id,
-        customer_name: fullName.trim(),
-        customer_phone: phone.trim(),
-        customer_email: email.trim(),
-        session_id: sessionIdRef.current,
-        voucher_code: appliedVoucher?.code || null,
-        seats: selectedSeats.map(code => ({
-          seat_code: code,
-          passenger_name: fullName.trim()
-        }))
-      });
+      let booking = createdBookingRef.current;
+      if (!booking) {
+        const bookingRes = await createBookingApi({
+          trip_id: trip.id,
+          customer_name: fullName.trim(),
+          customer_phone: phone.trim(),
+          customer_email: email.trim(),
+          session_id: sessionIdRef.current,
+          voucher_code: appliedVoucher?.code || null,
+          seats: selectedSeats.map(code => ({
+            seat_code: code,
+            passenger_name: fullName.trim()
+          }))
+        });
 
-      const booking = bookingRes.data;
-      const verifiedTotal = Number(booking.total_amount ?? finalPrice);
-      isCompletedRef.current = true;
+        booking = bookingRes.data;
+        createdBookingRef.current = booking;
+        isCompletedRef.current = true;
 
-      if (appliedVoucher) {
-        await applyVoucherApi({
-          code: appliedVoucher.code,
-          booking_code: booking.booking_code,
-          order_amount: rawTotalPrice,
-          route_name: `${trip.originCity} - ${trip.destinationCity} ${trip.destStation}`
-        }).catch(() => {});
+        if (appliedVoucher) {
+          await applyVoucherApi({
+            code: appliedVoucher.code,
+            booking_code: booking.booking_code,
+            order_amount: rawTotalPrice,
+            route_name: `${trip.originCity} - ${trip.destinationCity} ${trip.destStation}`
+          }).catch(() => {});
+        }
       }
+
+      const verifiedTotal = Number(booking.total_amount ?? finalPrice);
 
       const payInit = await initiatePaymentApi({
         booking_id: booking.id,
@@ -185,13 +192,18 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
         throw new Error('Không khởi tạo được giao dịch thanh toán!');
       }
 
-      await webhookPaymentApi({
+      const webhookRes = await webhookPaymentApi({
         payment_id: payInit.data.payment_id,
         transaction_id: `MB-${Date.now()}`,
         gateway_status: 'SUCCESS',
         bank_code: 'MBBANK',
         amount_paid: verifiedTotal
       });
+
+      // Thanh toán đã ghi nhận nhưng booking-service chưa xác nhận đơn -> không báo thành công
+      if (webhookRes?.booking_confirmed === false) {
+        throw new Error(`Đã ghi nhận thanh toán cho đơn ${booking.booking_code} nhưng chưa xác nhận được vé. Vui lòng bấm lại hoặc liên hệ hỗ trợ!`);
+      }
 
       const emailRes = await sendBookingEmailApi({
         user_id: currentUser?.id || null,

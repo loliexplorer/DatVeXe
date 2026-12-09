@@ -201,7 +201,7 @@ const handleWebhook = async (req, res) => {
           method: 'PATCH',
           headers: {
             'Content-Type': 'application/json',
-            'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@#'
+            'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@'
           }
         });
         bookingConfirmed = confirmResp.ok;
