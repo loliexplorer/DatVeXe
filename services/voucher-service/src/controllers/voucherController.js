@@ -123,6 +123,19 @@ const validateVoucher = async (req, res) => {
     }
 
     const voucher = rows[0];
+    const userId = req.user ? req.user.id : null;
+    if (userId && Number(voucher.per_user_limit) > 0) {
+      const [usageRows] = await pool.execute(
+        'SELECT COUNT(*) AS used_by_user FROM voucher_usages WHERE voucher_id = ? AND user_id = ?',
+        [voucher.id, userId]
+      );
+      if (Number(usageRows[0]?.used_by_user || 0) >= Number(voucher.per_user_limit)) {
+        return res.status(400).json({
+          success: false,
+          message: `Bạn đã sử dụng voucher ${voucher.code} đủ ${voucher.per_user_limit} lần cho phép.`
+        });
+      }
+    }
     const check = evaluateVoucher(voucher, order_amount, route_name);
 
     if (!check.valid) {
@@ -139,6 +152,7 @@ const validateVoucher = async (req, res) => {
         voucher_id: voucher.id,
         code: voucher.code,
         title: voucher.title,
+        allow_stack: false,
         original_amount: check.original_amount,
         discount_amount: check.discount_amount,
         final_amount: check.final_amount
@@ -183,6 +197,19 @@ const applyVoucher = async (req, res) => {
     }
 
     const voucher = rows[0];
+    if (userId && Number(voucher.per_user_limit) > 0) {
+      const [usageRows] = await connection.execute(
+        'SELECT COUNT(*) AS used_by_user FROM voucher_usages WHERE voucher_id = ? AND user_id = ?',
+        [voucher.id, userId]
+      );
+      if (Number(usageRows[0]?.used_by_user || 0) >= Number(voucher.per_user_limit)) {
+        await connection.rollback();
+        return res.status(400).json({
+          success: false,
+          message: `Bạn đã sử dụng voucher ${voucher.code} đủ ${voucher.per_user_limit} lần cho phép.`
+        });
+      }
+    }
     const check = evaluateVoucher(voucher, order_amount, route_name);
 
     if (!check.valid) {
@@ -193,17 +220,26 @@ const applyVoucher = async (req, res) => {
       });
     }
 
-    // Kiểm tra đơn này đã dùng mã này chưa
+    // Mỗi booking_code chỉ được ghi nhận một voucher, bất kể mã voucher nào.
     const [existingUsage] = await connection.execute(
-      'SELECT id FROM voucher_usages WHERE voucher_id = ? AND booking_code = ?',
-      [voucher.id, booking_code]
+      'SELECT id, voucher_id, discount_amount FROM voucher_usages WHERE booking_code = ? LIMIT 1 FOR UPDATE',
+      [String(booking_code).trim()]
     );
 
     if (existingUsage.length > 0) {
+      if (Number(existingUsage[0].voucher_id) === Number(voucher.id)) {
+        await connection.commit();
+        const discount = Number(existingUsage[0].discount_amount || 0);
+        return res.status(200).json({
+          success: true,
+          message: `Voucher ${voucher.code} đã được áp dụng cho đơn ${booking_code}.`,
+          data: { voucher_id: voucher.id, code: voucher.code, booking_code, original_amount: Number(order_amount), discount_amount: discount, final_amount: Math.max(0, Number(order_amount) - discount) }
+        });
+      }
       await connection.rollback();
       return res.status(409).json({
         success: false,
-        message: `Đơn vé ${booking_code} đã áp dụng mã ${voucher.code} trước đó rồi!`
+        message: `Đơn vé ${booking_code} đã áp dụng voucher trước đó. Mỗi đơn chỉ được dùng một mã.`
       });
     }
 
@@ -350,6 +386,7 @@ const createVoucher = async (req, res) => {
     min_order_amount = 0,
     route_filter = null,
     usage_limit = 100,
+    per_user_limit = 1,
     start_date,
     end_date
   } = req.body;
@@ -365,8 +402,8 @@ const createVoucher = async (req, res) => {
     const normalizedCode = String(code).trim().toUpperCase();
     const [result] = await pool.execute(
       `INSERT INTO vouchers
-       (code, title, description, discount_type, discount_value, max_discount_amount, min_order_amount, route_filter, usage_limit, start_date, end_date, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, TRUE)`,
+       (code, title, description, discount_type, discount_value, max_discount_amount, min_order_amount, route_filter, usage_limit, per_user_limit, allow_stack, start_date, end_date, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, TRUE)`,
       [
         normalizedCode,
         title,
@@ -377,6 +414,7 @@ const createVoucher = async (req, res) => {
         min_order_amount || 0,
         route_filter || null,
         usage_limit || 100,
+        Math.max(0, Number(per_user_limit) || 0),
         start_date,
         end_date
       ]
@@ -430,12 +468,88 @@ const deactivateVoucher = async (req, res) => {
   }
 };
 
+
+// 7. Admin cập nhật thông tin voucher (giữ nguyên lượt đã sử dụng và lịch sử)
+const updateVoucher = async (req, res) => {
+  const { id } = req.params;
+  const {
+    code, title, description = '', discount_type, discount_value,
+    max_discount_amount = null, min_order_amount = 0, route_filter = null,
+    usage_limit, per_user_limit = 1, start_date, end_date
+  } = req.body;
+
+  if (!code || !title || !['PERCENT', 'FIXED'].includes(discount_type) ||
+      discount_value === undefined || !start_date || !end_date || usage_limit === undefined) {
+    return res.status(400).json({
+      success: false,
+      message: 'Vui lòng cung cấp đầy đủ thông tin voucher hợp lệ!'
+    });
+  }
+
+  const value = Number(discount_value);
+  const limit = Number(usage_limit);
+  const perUserLimit = Math.max(0, Number(per_user_limit) || 0);
+  if (!Number.isFinite(value) || value <= 0 || !Number.isInteger(limit) || limit <= 0 ||
+      (discount_type === 'PERCENT' && value > 100) ||
+      (max_discount_amount !== null && max_discount_amount !== '' && Number(max_discount_amount) < 0) ||
+      Number(min_order_amount) < 0 || new Date(start_date) >= new Date(end_date)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Giá trị giảm, giới hạn lượt, số tiền tối thiểu hoặc thời hạn không hợp lệ!'
+    });
+  }
+
+  try {
+    const [existingRows] = await pool.execute(
+      'SELECT id, used_count FROM vouchers WHERE id = ?', [id]
+    );
+    if (!existingRows.length) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy voucher cần cập nhật!' });
+    }
+    if (limit < Number(existingRows[0].used_count)) {
+      return res.status(400).json({
+        success: false,
+        message: `Giới hạn lượt dùng không thể nhỏ hơn số lượt đã sử dụng (${existingRows[0].used_count}).`
+      });
+    }
+
+    const normalizedCode = String(code).trim().toUpperCase();
+    const [result] = await pool.execute(
+      `UPDATE vouchers SET
+        code = ?, title = ?, description = ?, discount_type = ?, discount_value = ?,
+        max_discount_amount = ?, min_order_amount = ?, route_filter = ?, usage_limit = ?,
+        per_user_limit = ?, start_date = ?, end_date = ?
+       WHERE id = ?`,
+      [
+        normalizedCode, String(title).trim(), description, discount_type, value,
+        max_discount_amount === '' ? null : (max_discount_amount || null),
+        Number(min_order_amount || 0), route_filter || null, limit,
+        perUserLimit, start_date, end_date, id
+      ]
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: `Đã cập nhật voucher ${normalizedCode} thành công!`,
+      data: { id: Number(id), code: normalizedCode, title: String(title).trim() }
+    });
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({ success: false, message: 'Mã voucher này đã tồn tại trên hệ thống!' });
+    }
+    return res.status(500).json({
+      success: false,
+      message: 'Lỗi server khi cập nhật voucher: ' + error.message
+    });
+  }
+};
+
 const getAdminVouchers = async (req, res) => {
   try {
     const [rows] = await pool.query(`
       SELECT id, code, title, description, discount_type, discount_value,
              max_discount_amount, min_order_amount, route_filter,
-             usage_limit, used_count, start_date, end_date, is_active, created_at
+             usage_limit, per_user_limit, used_count, start_date, end_date, is_active, created_at
       FROM vouchers ORDER BY created_at DESC, id DESC
     `);
     const [usageRows] = await pool.query(`
@@ -477,6 +591,7 @@ module.exports = {
   applyVoucher,
   redeemPointsToVoucher,
   createVoucher,
+  updateVoucher,
   deactivateVoucher,
   getAdminVouchers
 };

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { sendBookingEmailApi } from '../../services/busApi';
 import { 
   X, Ticket, Calendar, MapPin, QrCode, Clock, 
   CheckCircle2, Navigation, AlertTriangle, ArrowRight,
-  RotateCcw, Star, ShieldAlert
+  RotateCcw, Star, ShieldAlert, Mail, Send
 } from 'lucide-react';
 
 export default function MyTicketsModal({ 
@@ -18,8 +19,94 @@ export default function MyTicketsModal({
   // Trạng thái modal xác nhận hủy vé
   const [ticketToCancel, setTicketToCancel] = useState(null);
   const [cancelSuccessMsg, setCancelSuccessMsg] = useState('');
+  const [ticketToResend, setTicketToResend] = useState(null);
+  const [resendEmail, setResendEmail] = useState('');
+  const [resendLoading, setResendLoading] = useState(false);
+  const [resendMessage, setResendMessage] = useState('');
+  const [resendPreviewUrl, setResendPreviewUrl] = useState('');
+  const [resendError, setResendError] = useState('');
+  const [ticketFilter, setTicketFilter] = useState('ALL');
+
+  const filteredTickets = useMemo(() => {
+    const now = Date.now();
+    return ticketsList.filter((ticket) => {
+      if (ticketFilter === 'ALL') return true;
+      if (ticketFilter === 'CANCELLED') return ticket.status === 'CANCELLED';
+
+      if (ticket.status === 'CANCELLED') return false;
+      const departure = ticket.departureFull
+        ? new Date(ticket.departureFull).getTime()
+        : (() => {
+            const [day, month, year] = String(ticket.departureDate || '').split('/');
+            const [hour = '0', minute = '0'] = String(ticket.departureTime || '00:00').split(':');
+            if (!day || !month || !year) return NaN;
+            return new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute)).getTime();
+          })();
+      const hasDeparted =
+        ['COMPLETED', 'USED', 'CHECKED_IN'].includes(String(ticket.status || '').toUpperCase()) ||
+        (Number.isFinite(departure) && departure < now);
+
+      return ticketFilter === 'USED' ? hasDeparted : !hasDeparted;
+    });
+  }, [ticketsList, ticketFilter]);
 
   if (!isOpen) return null;
+
+  const openResend = (ticket) => {
+    setTicketToResend(ticket);
+    setResendEmail(ticket.customerEmail || user?.email || '');
+    setResendMessage('');
+    setResendPreviewUrl('');
+    setResendError('');
+  };
+
+  const handleResendEmail = async (event) => {
+    event.preventDefault();
+    if (!ticketToResend || !resendEmail.trim()) {
+      setResendError('Vui lòng nhập email nhận vé.');
+      return;
+    }
+    const ticketRows = (ticketToResend.ticketsDetail || []).map((item) => ({
+      seat_code: item.seat_code,
+      passenger_name: item.passenger_name || ticketToResend.customerName || user?.fullName || 'Hành khách',
+      qr_code: item.qr_code,
+    })).filter((item) => item.qr_code);
+    if (!ticketRows.length) {
+      setResendError('Không tìm thấy mã QR của vé này nên chưa thể gửi lại.');
+      return;
+    }
+
+    setResendLoading(true);
+    setResendError('');
+    setResendMessage('');
+    try {
+      const sendResult = await sendBookingEmailApi({
+        user_id: user?.id || null,
+        booking_code: ticketToResend.bookingCode,
+        customer_name: ticketToResend.customerName || user?.fullName || 'Hành khách',
+        customer_email: resendEmail.trim(),
+        customer_phone: ticketToResend.customerPhone || '',
+        route_name: `${ticketToResend.origin} → ${ticketToResend.destination}`,
+        departure_time: `${ticketToResend.departureDate || ''} ${ticketToResend.departureTime || ''}`.trim(),
+        bus_plate: ticketToResend.plateNumber || '',
+        total_amount: ticketToResend.totalPrice || 0,
+        tickets: ticketRows,
+      });
+      const delivery = sendResult?.data || sendResult;
+      if (delivery?.mode === 'SIMULATED_LOCAL' || delivery?.status === 'FAILED') {
+        setResendError('Máy chủ chưa cấu hình SMTP gửi thật. Email chưa được chuyển tới người nhận.');
+      } else if (delivery?.mode === 'ETHEREAL_PREVIEW' && delivery?.preview_url) {
+        setResendMessage('Email đã được tạo trong hộp thư thử nghiệm. Đây chưa phải email gửi tới người nhận thật.');
+        setResendPreviewUrl(delivery.preview_url);
+      } else {
+        setResendMessage(`Đã gửi lại vé đến ${resendEmail.trim()}.`);
+      }
+    } catch (error) {
+      setResendError(error.message || 'Không thể gửi lại vé lúc này.');
+    } finally {
+      setResendLoading(false);
+    }
+  };
 
   const handleConfirmCancel = () => {
     if (!ticketToCancel) return;
@@ -67,6 +154,33 @@ export default function MyTicketsModal({
           </div>
         )}
 
+        {/* Bộ lọc vé */}
+        <div className="px-6 pt-4 shrink-0">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="tablist" aria-label="Lọc vé">
+            {[
+              { id: 'ALL', label: 'Tất cả' },
+              { id: 'UPCOMING', label: 'Sắp tới' },
+              { id: 'USED', label: 'Đã sử dụng' },
+              { id: 'CANCELLED', label: 'Vé đã hủy' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={ticketFilter === item.id}
+                onClick={() => setTicketFilter(item.id)}
+                className={`rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
+                  ticketFilter === item.id
+                    ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Nội dung danh sách vé */}
         <div className="p-6 space-y-4 overflow-y-auto flex-1">
           {ticketsList.length === 0 ? (
@@ -75,8 +189,12 @@ export default function MyTicketsModal({
               <p className="text-sm font-semibold">Bạn chưa có đơn đặt vé nào</p>
               <p className="text-xs text-slate-400 mt-1">Hãy tìm kiếm chuyến xe và đặt vé ngay nhé!</p>
             </div>
+          ) : filteredTickets.length === 0 ? (
+            <div className="py-10 text-center text-sm font-medium text-slate-400">
+              Không có vé trong mục này.
+            </div>
           ) : (
-            ticketsList.map(ticket => {
+            filteredTickets.map(ticket => {
               const isCancelled = ticket.status === 'CANCELLED';
               const isRefundExpired = ticket.refundableUntil ? new Date() > new Date(ticket.refundableUntil) : false;
               const refundDeadlineText = ticket.refundableUntil
@@ -89,7 +207,7 @@ export default function MyTicketsModal({
                   className={`rounded-2xl border p-5 transition-all ${
                     isCancelled 
                       ? "bg-slate-100/70 border-slate-200 opacity-75" 
-                      : "bg-slate-50 hover:bg-white border-slate-200 shadow-xs hover:shadow-md hover:border-brand-300"
+                      : "bg-white hover:bg-[#F8FBF5] border-[#DAE5C7] shadow-sm hover:shadow-md hover:border-[#B1D99A]"
                   }`}
                 >
                   {/* Header vé */}
@@ -124,19 +242,25 @@ export default function MyTicketsModal({
                   <div className="py-4 space-y-2">
                     <h4 className="font-bold text-slate-900 text-base">{ticket.tripName}</h4>
                     
-                    <div className="flex items-center gap-3 text-xs text-slate-600">
-                      <span className="flex items-center gap-1 font-semibold text-brand-700">
-                        <Clock className="w-3.5 h-3.5" /> {ticket.departureTime}
-                      </span>
-                      <span>•</span>
-                      <span className="flex items-center gap-1 font-semibold text-slate-700">
-                        <Calendar className="w-3.5 h-3.5" /> {ticket.departureDate}
-                      </span>
-                    </div>
-
-                    <div className="text-xs text-slate-600 flex items-center gap-1.5 pt-1">
-                      <MapPin className="w-3.5 h-3.5 text-brand-600 shrink-0" />
-                      <span>{ticket.origin} ➔ {ticket.destination}</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-lg bg-emerald-50/70 p-2.5">
+                        <span className="block text-[10px] font-bold uppercase tracking-wide text-emerald-700">Điểm đi</span>
+                        <span className="mt-1 flex items-center gap-1 font-bold text-slate-800">
+                          <Clock className="w-3.5 h-3.5 text-brand-700" />
+                          {ticket.departureTime || "--:--"}
+                          {ticket.departureDate ? ` · ${ticket.departureDate}` : ""}
+                        </span>
+                        <span className="mt-1 block text-slate-600">{ticket.origin}</span>
+                      </div>
+                      <div className="rounded-lg bg-sky-50/70 p-2.5">
+                        <span className="block text-[10px] font-bold uppercase tracking-wide text-sky-700">Điểm đến</span>
+                        <span className="mt-1 flex items-center gap-1 font-bold text-slate-800">
+                          <Clock className="w-3.5 h-3.5 text-sky-700" />
+                          {ticket.arrivalTime || "--:--"}
+                          {ticket.arrivalDate ? ` · ${ticket.arrivalDate}` : ""}
+                        </span>
+                        <span className="mt-1 block text-slate-600">{ticket.destination}</span>
+                      </div>
                     </div>
                   </div>
 
@@ -177,6 +301,15 @@ export default function MyTicketsModal({
                               {ticket.pointsAwarded ? '⭐ Đã cộng điểm hội viên' : 'Hết hạn hoàn vé (đang cộng điểm...)'}
                             </span>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => openResend(ticket)}
+                            className="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 font-bold text-xs flex items-center gap-1 transition-all"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>Gửi lại vé</span>
+                          </button>
 
                           {/* Nút Theo dõi hành trình */}
                           <button
@@ -228,6 +361,51 @@ export default function MyTicketsModal({
             Đóng
           </button>
         </div>
+
+        {ticketToResend && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-900/70 p-4">
+            <form onSubmit={handleResendEmail} className="w-full max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h4 className="text-lg font-black text-slate-900">Gửi lại vé điện tử</h4>
+                  <p className="mt-1 text-xs text-slate-500">Đơn {ticketToResend.bookingCode}</p>
+                </div>
+                <button type="button" onClick={() => setTicketToResend(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100" aria-label="Đóng">✕</button>
+              </div>
+              <label className="block text-xs font-bold text-slate-700">
+                Email nhận vé
+                <input
+                  type="email"
+                  required
+                  value={resendEmail}
+                  onChange={(event) => setResendEmail(event.target.value)}
+                  placeholder="Nhập email chính xác"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                />
+              </label>
+              <div className="rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+                Hiện hệ thống đã tích hợp gửi vé qua email. Gửi SMS chưa khả dụng vì dự án chưa cấu hình nhà cung cấp SMS.
+              </div>
+              {resendError && <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{resendError}</p>}
+              {resendMessage && (
+                <div className="space-y-2 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">
+                  <p>{resendMessage}</p>
+                  {resendPreviewUrl && (
+                    <a href={resendPreviewUrl} target="_blank" rel="noreferrer" className="inline-flex font-bold underline">
+                      Mở bản xem trước email thử nghiệm
+                    </a>
+                  )}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setTicketToResend(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600">Đóng</button>
+                <button type="submit" disabled={resendLoading} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+                  <Send className="h-3.5 w-3.5" /> {resendLoading ? 'Đang gửi...' : 'Gửi lại qua email'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {/* MODAL POPUP: XÁC NHẬN HỦY VÉ & CHÍNH SÁCH HOÀN TIỀN */}
         {ticketToCancel && (

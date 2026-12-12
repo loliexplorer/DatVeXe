@@ -213,7 +213,7 @@ async function getTripSeats(req, res) {
 
     // Lấy toàn bộ cấu hình ghế của xe
     const [seats] = await pool.query(
-      'SELECT id, seat_code, floor_number, seat_type FROM seats WHERE bus_id = ? ORDER BY floor_number ASC, seat_code ASC',
+      'SELECT id, seat_code, floor_number, seat_type, row_position, position_index FROM seats WHERE bus_id = ? ORDER BY floor_number ASC, FIELD(row_position, \'LEFT\', \'CENTER\', \'RIGHT\'), position_index ASC',
       [busId]
     );
 
@@ -225,6 +225,8 @@ async function getTripSeats(req, res) {
       seat_code: s.seat_code,
       floor_number: s.floor_number,
       seat_type: s.seat_type,
+      row_position: s.row_position || 'LEFT',
+      position_index: Number(s.position_index || 1),
       is_booked: occupiedSeats.includes(s.seat_code)
     }));
 
@@ -473,16 +475,25 @@ async function createTrip(req, res) {
 async function updateTrip(req, res) {
   try {
     const tripId = parseInt(req.params.id, 10);
-    const { departure_time, arrival_time, price, status } = req.body;
+    const { route_id, bus_id, driver_id, departure_time, arrival_time, price, status } = req.body;
+    if (!Number.isInteger(tripId) || tripId <= 0) {
+      return res.status(400).json({ success: false, message: 'Mã chuyến xe không hợp lệ.' });
+    }
+    if (departure_time && arrival_time && new Date(arrival_time) <= new Date(departure_time)) {
+      return res.status(400).json({ success: false, message: 'Thời gian đến phải sau thời gian khởi hành.' });
+    }
 
     await pool.query(
       `UPDATE trips
-       SET departure_time = COALESCE(?, departure_time),
+       SET route_id = COALESCE(?, route_id),
+           bus_id = COALESCE(?, bus_id),
+           driver_id = COALESCE(?, driver_id),
+           departure_time = COALESCE(?, departure_time),
            arrival_time = COALESCE(?, arrival_time),
            price = COALESCE(?, price),
            status = COALESCE(?, status)
        WHERE id = ?`,
-      [departure_time || null, arrival_time || null, price || null, status || null, tripId]
+      [route_id || null, bus_id || null, driver_id === undefined ? null : (driver_id || null), departure_time || null, arrival_time || null, price ?? null, status || null, tripId]
     );
 
     return res.status(200).json({
@@ -558,7 +569,8 @@ async function updateTripStatus(req, res) {
 async function adminGetTrips(req, res) {
   try {
     const [trips] = await pool.query(`
-      SELECT t.id, CONCAT(origin.name, ' → ', destination.name) AS route,
+      SELECT t.id, t.route_id, t.bus_id, t.driver_id,
+             CONCAT(origin.name, ' → ', destination.name) AS route,
              b.plate_number AS bus, COALESCE(u.full_name, 'Chưa phân công') AS driver,
              t.departure_time AS departure, t.arrival_time AS arrival, t.price, t.status
       FROM trips t JOIN routes r ON t.route_id = r.id
@@ -584,22 +596,227 @@ async function adminUpdateTripStatus(req, res) {
     return res.json({ status: 'success', success: true, message: 'Cập nhật trạng thái chuyến xe thành công.', trip: { id, status: String(status).toUpperCase() } });
   } catch (error) { return res.status(500).json({ status: 'error', success: false, message: 'Không thể cập nhật trạng thái chuyến xe.' }); }
 }
+const BUS_TYPES = ['SEAT', 'SLEEPER', 'LIMOUSINE'];
+const ROW_POSITIONS = ['LEFT', 'CENTER', 'RIGHT'];
+
+function normalizeBusLayout(body) {
+  const floors = Array.isArray(body.layout?.floors) ? body.layout.floors : null;
+  if (!floors || floors.length < 1 || floors.length > 2) {
+    throw new Error('Sơ đồ xe phải có từ 1 đến 2 tầng.');
+  }
+  if (Number(body.floor_count) !== floors.length) {
+    throw new Error('Số tầng không khớp với sơ đồ ghế.');
+  }
+
+  const normalized = floors.map((floor, floorIndex) => {
+    const maxLayoutRows = body.bus_type === 'SEAT' ? 2 : 3;
+    if (!Array.isArray(floor.rows) || floor.rows.length < 1 || floor.rows.length > maxLayoutRows) {
+      throw new Error(body.bus_type === 'SEAT'
+        ? 'Xe ghế ngồi cần cấu hình hai bên lối đi.'
+        : `Tầng ${floorIndex + 1} phải có từ 1 đến 3 hàng ghế/giường.`);
+    }
+    const seen = new Set();
+    const rows = floor.rows.map((row) => {
+      const position = String(row.position || '').toUpperCase();
+      const count = Number(row.count);
+      const seatType = String(row.seat_type || 'STANDARD').toUpperCase();
+      if (!ROW_POSITIONS.includes(position) || seen.has(position)) {
+        throw new Error('Vị trí hàng ghế không hợp lệ hoặc bị trùng.');
+      }
+      if (!Number.isInteger(count) || count < 1 || count > 30) {
+        throw new Error('Mỗi hàng phải có từ 1 đến 30 ghế/giường.');
+      }
+      if (!['STANDARD', 'VIP'].includes(seatType)) {
+        throw new Error('Loại ghế chỉ được là STANDARD hoặc VIP.');
+      }
+      seen.add(position);
+      return { position, count, seat_type: seatType };
+    });
+    if (body.bus_type === 'SEAT') {
+      const positions = new Set(rows.map((row) => row.position));
+      if (rows.length !== 2 || !positions.has('LEFT') || !positions.has('RIGHT') || positions.has('CENTER')) {
+        throw new Error('Xe ghế ngồi cần có hai cụm ghế trái/phải và một lối đi ở giữa.');
+      }
+      if (rows.some((row) => row.count !== 8 && row.count !== 12)) {
+        throw new Error('Mỗi bên xe ghế ngồi phải có 8 ghế (4 hàng) hoặc 12 ghế (6 hàng).');
+      }
+    }
+    return { rows };
+  });
+
+  if (body.bus_type === 'LIMOUSINE' && normalized.length !== 1) {
+    throw new Error('Xe Limousine chỉ hỗ trợ 1 tầng.');
+  }
+  if (body.bus_type === 'SEAT' && normalized.length !== 1) {
+    throw new Error('Xe ghế ngồi hiện hỗ trợ 1 tầng.');
+  }
+  const total = normalized.reduce((sum, floor) =>
+    sum + floor.rows.reduce((rowSum, row) => rowSum + row.count, 0), 0);
+  if (total > 100) throw new Error('Một xe không được vượt quá 100 ghế/giường.');
+  return { floors: normalized, total };
+}
+
+function buildSeatRows(busId, layout) {
+  const result = [];
+  const floorLetters = ['A', 'B'];
+  const positionLetters = { LEFT: 'L', CENTER: 'C', RIGHT: 'R' };
+  layout.floors.forEach((floor, floorIndex) => {
+    floor.rows.forEach((row) => {
+      for (let i = 1; i <= row.count; i += 1) {
+        result.push([
+          busId,
+          `${floorLetters[floorIndex]}-${positionLetters[row.position]}${String(i).padStart(2, '0')}`,
+          floorIndex + 1,
+          row.seat_type,
+          row.position,
+          i
+        ]);
+      }
+    });
+  });
+  return result;
+}
+
 async function adminGetBuses(req, res) {
   try {
     const [buses] = await pool.query(`SELECT b.id, b.plate_number, b.bus_type, b.floor_count, b.total_seats, b.status,
       (SELECT COUNT(*) FROM trips t WHERE t.bus_id=b.id) AS total_trips FROM buses b ORDER BY b.id DESC`);
+    for (const bus of buses) {
+      const [seats] = await pool.query(
+        `SELECT seat_code, floor_number, seat_type, row_position, position_index
+         FROM seats WHERE bus_id=? ORDER BY floor_number, FIELD(row_position,'LEFT','CENTER','RIGHT'), position_index`,
+        [bus.id]
+      );
+      bus.seats = seats;
+      bus.layout = {
+        floors: Array.from({ length: Number(bus.floor_count) }, (_, index) => ({
+          rows: ROW_POSITIONS.map((position) => {
+            const rowSeats = seats.filter((seat) => Number(seat.floor_number) === index + 1 && seat.row_position === position);
+            return rowSeats.length ? {
+              position, count: rowSeats.length, seat_type: rowSeats[0].seat_type
+            } : null;
+          }).filter(Boolean)
+        }))
+      };
+    }
     return res.json({ status: 'success', success: true, total: buses.length, buses });
-  } catch (error) { return res.status(500).json({ status: 'error', success: false, message: 'Không thể tải danh sách xe: ' + error.message }); }
+  } catch (error) {
+    return res.status(500).json({ status: 'error', success: false, message: 'Không thể tải danh sách xe: ' + error.message });
+  }
 }
+
 async function adminUpdateBusStatus(req, res) {
   try {
-    const id = Number(req.params.id); const { status } = req.body;
-    if (!Number.isInteger(id) || id <= 0 || !['ACTIVE','MAINTENANCE'].includes(status))
+    const id = Number(req.params.id);
+    const { status } = req.body;
+    if (!Number.isInteger(id) || id <= 0 || !['ACTIVE', 'MAINTENANCE'].includes(status)) {
       return res.status(400).json({ status: 'error', success: false, message: 'Trạng thái xe không hợp lệ.' });
-    const [result] = await pool.query('UPDATE buses SET status=? WHERE id=?', [status,id]);
+    }
+    const [result] = await pool.query('UPDATE buses SET status=? WHERE id=?', [status, id]);
     if (!result.affectedRows) return res.status(404).json({ status: 'error', success: false, message: 'Không tìm thấy xe.' });
     return res.json({ status: 'success', success: true, message: 'Cập nhật trạng thái xe thành công.' });
-  } catch (error) { return res.status(500).json({ status: 'error', success: false, message: 'Không thể cập nhật trạng thái xe.' }); }
+  } catch (error) {
+    return res.status(500).json({ status: 'error', success: false, message: 'Không thể cập nhật trạng thái xe.' });
+  }
+}
+
+async function adminCreateBus(req, res) {
+  let connection;
+  try {
+    const { plate_number, bus_type } = req.body;
+    if (!plate_number || !BUS_TYPES.includes(bus_type)) {
+      return res.status(400).json({ success: false, status: 'error', message: 'Vui lòng nhập biển số và loại xe hợp lệ.' });
+    }
+    const layout = normalizeBusLayout(req.body);
+    if (Number(req.body.total_seats) !== layout.total) {
+      return res.status(400).json({ success: false, status: 'error', message: `Tổng số ghế phải bằng ${layout.total} theo sơ đồ.` });
+    }
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [insert] = await connection.query(
+      'INSERT INTO buses (plate_number,bus_type,floor_count,total_seats,status) VALUES (?,?,?,?,?)',
+      [String(plate_number).trim().toUpperCase(), bus_type, layout.floors.length, layout.total, 'ACTIVE']
+    );
+    const seatRows = buildSeatRows(insert.insertId, layout);
+    await connection.query(
+      'INSERT INTO seats (bus_id,seat_code,floor_number,seat_type,row_position,position_index) VALUES ?',
+      [seatRows]
+    );
+    await connection.commit();
+    return res.status(201).json({ success: true, status: 'success', message: 'Thêm xe và sơ đồ ghế thành công.', bus_id: insert.insertId, total_seats: layout.total });
+  } catch (error) {
+    if (connection) await connection.rollback();
+    const duplicate = error.code === 'ER_DUP_ENTRY';
+    return res.status(duplicate ? 409 : 400).json({ success: false, status: 'error', message: duplicate ? 'Biển số xe đã tồn tại.' : error.message });
+  } finally {
+    if (connection) connection.release();
+  }
+}
+
+async function adminUpdateBus(req, res) {
+  let connection;
+  try {
+    const id = Number(req.params.id);
+    const { plate_number, bus_type } = req.body;
+    if (!Number.isInteger(id) || id <= 0 || !plate_number || !BUS_TYPES.includes(bus_type)) {
+      return res.status(400).json({ success: false, status: 'error', message: 'Thông tin xe không hợp lệ.' });
+    }
+    const layout = normalizeBusLayout(req.body);
+    if (Number(req.body.total_seats) !== layout.total) {
+      return res.status(400).json({ success: false, status: 'error', message: `Tổng số ghế phải bằng ${layout.total} theo sơ đồ.` });
+    }
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [busRows] = await connection.query('SELECT * FROM buses WHERE id=? FOR UPDATE', [id]);
+    if (!busRows.length) {
+      await connection.rollback();
+      return res.status(404).json({ success: false, status: 'error', message: 'Không tìm thấy xe.' });
+    }
+    const [tripRows] = await connection.query('SELECT COUNT(*) AS total FROM trips WHERE bus_id=?', [id]);
+    const [oldSeats] = await connection.query(
+      'SELECT seat_code,floor_number,seat_type,row_position,position_index FROM seats WHERE bus_id=? ORDER BY seat_code',
+      [id]
+    );
+    const newSeatRows = buildSeatRows(id, layout).map((row) => row.slice(1));
+    const oldSignature = oldSeats.map((s) => [s.seat_code, Number(s.floor_number), s.seat_type, s.row_position, Number(s.position_index)].join('|')).sort().join(';');
+    const newSignature = newSeatRows.map((s) => s.join('|')).sort().join(';');
+    if (Number(tripRows[0].total) > 0 && oldSignature !== newSignature) {
+      await connection.rollback();
+      return res.status(409).json({ success: false, status: 'error', message: 'Xe đã được sử dụng cho chuyến. Không thể thay đổi sơ đồ ghế để bảo toàn lịch sử đặt vé; chỉ có thể đổi biển số hoặc thông tin không ảnh hưởng sơ đồ.' });
+    }
+    await connection.query(
+      'UPDATE buses SET plate_number=?,bus_type=?,floor_count=?,total_seats=? WHERE id=?',
+      [String(plate_number).trim().toUpperCase(), bus_type, layout.floors.length, layout.total, id]
+    );
+    if (oldSignature !== newSignature) {
+      await connection.query('DELETE FROM seats WHERE bus_id=?', [id]);
+      const seatRows = buildSeatRows(id, layout);
+      await connection.query(
+        'INSERT INTO seats (bus_id,seat_code,floor_number,seat_type,row_position,position_index) VALUES ?',
+        [seatRows]
+      );
+    }
+    await connection.commit();
+    return res.json({ success: true, status: 'success', message: 'Cập nhật xe thành công.' });
+  } catch (error) {
+    if (connection) await connection.rollback();
+    const duplicate = error.code === 'ER_DUP_ENTRY';
+    return res.status(duplicate ? 409 : 400).json({ success: false, status: 'error', message: duplicate ? 'Biển số xe đã tồn tại.' : error.message });
+  } finally {
+    if (connection) connection.release();
+  }
+}
+
+async function adminDeleteBus(req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ success: false, status: 'error', message: 'Mã xe không hợp lệ.' });
+    const [result] = await pool.query("UPDATE buses SET status='MAINTENANCE' WHERE id=?", [id]);
+    if (!result.affectedRows) return res.status(404).json({ success: false, status: 'error', message: 'Không tìm thấy xe.' });
+    return res.json({ success: true, status: 'success', message: 'Đã chuyển xe sang trạng thái bảo trì.' });
+  } catch (error) {
+    return res.status(500).json({ success: false, status: 'error', message: 'Không thể ngừng hoạt động xe.' });
+  }
 }
 
 module.exports = {
@@ -612,5 +829,5 @@ module.exports = {
   updateTrip,
   deleteTrip,
   updateTripStatus,
-  adminGetTrips, adminUpdateTripStatus, adminGetBuses, adminUpdateBusStatus
+  adminGetTrips, adminUpdateTripStatus, adminGetBuses, adminUpdateBusStatus, adminCreateBus, adminUpdateBus, adminDeleteBus
 };

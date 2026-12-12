@@ -20,7 +20,9 @@ CREATE TABLE `vouchers` (
     `min_order_amount` DECIMAL(10,2) NOT NULL DEFAULT 0,
     `route_filter` VARCHAR(100) NULL, -- NULL = áp dụng mọi tuyến, hoặc tên điểm đến/tuyến (VD: "Sa Pa")
     `usage_limit` INT NOT NULL DEFAULT 100,
+    `per_user_limit` INT NOT NULL DEFAULT 1,
     `used_count` INT NOT NULL DEFAULT 0,
+    `allow_stack` BOOLEAN NOT NULL DEFAULT FALSE,
     `start_date` DATETIME NOT NULL,
     `end_date` DATETIME NOT NULL,
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,

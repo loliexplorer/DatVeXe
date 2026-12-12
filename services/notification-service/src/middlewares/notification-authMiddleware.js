@@ -17,6 +17,19 @@ function authenticateToken(req, res, next) {
   });
 }
 
+function optionalAuth(req, res, next) {
+  const authHeader = req.headers.authorization;
+  const token = authHeader && authHeader.split(' ')[1];
+  if (!token) return next();
+
+  jwt.verify(token, process.env.JWT_SECRET || 'EcoBusSuperSecretKey2026ServiceOrientedArch!@', (error, user) => {
+    if (!error && user) {
+      req.user = user;
+    }
+    next();
+  });
+}
+
 function authorizeRoles(...allowedRoles) {
   return (req, res, next) => {
     const role = String(req.user?.role || '').toUpperCase();
@@ -52,4 +65,4 @@ function authenticateInternalOrAdmin(req, res, next) {
   });
 }
 
-module.exports = { authenticateToken, authorizeRoles, authenticateInternalOrAdmin };
+module.exports = { authenticateToken, optionalAuth, authorizeRoles, authenticateInternalOrAdmin };

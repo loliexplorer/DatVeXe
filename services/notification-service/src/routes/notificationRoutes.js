@@ -3,6 +3,7 @@ const router = express.Router();
 const notificationController = require("../controllers/notificationController");
 const {
   authenticateToken,
+  optionalAuth,
   authorizeRoles,
   authenticateInternalOrAdmin,
 } = require("../middlewares/notification-authMiddleware");
@@ -33,6 +34,7 @@ const {
  */
 router.post(
   "/booking-confirmation",
+  optionalAuth,
   notificationController.sendBookingConfirmation,
 );
 

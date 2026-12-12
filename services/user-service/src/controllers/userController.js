@@ -371,13 +371,21 @@ async function createDriverAccount(req, res) {
       });
     }
 
+    const normalizedPhone = String(phone || "").trim();
+    if (!/^0\d{9}$/.test(normalizedPhone)) {
+      return res.status(400).json({
+        success: false,
+        message: "Số điện thoại tài xế phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0912345678).",
+      });
+    }
+
     const [existing] = await pool.query(
       `SELECT u.email, u.phone, dp.license_number
        FROM users u
        LEFT JOIN driver_profiles dp ON u.id = dp.user_id
        WHERE u.email = ? OR u.phone = ? OR dp.license_number = ?
        LIMIT 1`,
-      [email.toLowerCase().trim(), phone.trim(), license_number.trim()],
+      [email.toLowerCase().trim(), normalizedPhone, license_number.trim()],
     );
 
     if (existing.length > 0) {
@@ -404,7 +412,7 @@ async function createDriverAccount(req, res) {
       [
         full_name.trim(),
         email.toLowerCase().trim(),
-        phone.trim(),
+        normalizedPhone,
         passwordHash,
       ],
     );
@@ -432,7 +440,7 @@ async function createDriverAccount(req, res) {
         driver_code: driverCode,
         full_name: full_name.trim(),
         email: email.toLowerCase().trim(),
-        phone: phone.trim(),
+        phone: normalizedPhone,
         license_number: license_number.trim(),
         experience_years: expYears,
         temporary_password: tempPassword,
@@ -454,6 +462,7 @@ async function adminGetUsers(req, res) {
     const [users] = await pool.query(`
       SELECT u.id, u.full_name AS name, u.email, u.phone,
              r.name AS role, u.is_active AS active,
+             u.membership_tier, u.loyalty_points,
              u.created_at AS createdAt
       FROM users u
       JOIN roles r ON r.id = u.role_id
@@ -613,6 +622,56 @@ async function adminDeleteUser(req, res) {
   }
 }
 
+
+async function adminUpdateUser(req, res) {
+  const id = Number(req.params.id);
+  const { full_name, email, phone, membership_tier, loyalty_points } = req.body || {};
+  const normalizedPhone = String(phone || "").trim();
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const allowedTiers = ["BRONZE", "SILVER", "GOLD"];
+  const points = Number(loyalty_points);
+
+  if (!Number.isInteger(id) || id < 1 || !String(full_name || "").trim() ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ||
+      !/^0\d{9}$/.test(normalizedPhone) ||
+      !allowedTiers.includes(String(membership_tier || "").toUpperCase()) ||
+      !Number.isInteger(points) || points < 0) {
+    return res.status(400).json({ success: false, message: "Thông tin tài khoản, hạng hội viên hoặc điểm tích lũy không hợp lệ." });
+  }
+
+  try {
+    const [existing] = await pool.query(
+      "SELECT id, loyalty_points FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1", [id]
+    );
+    if (!existing.length) return res.status(404).json({ success: false, message: "Không tìm thấy tài khoản hoặc tài khoản đã xóa." });
+
+    await pool.query(
+      `UPDATE users SET full_name = ?, email = ?, phone = ?, membership_tier = ?, loyalty_points = ?
+       WHERE id = ? AND deleted_at IS NULL`,
+      [String(full_name).trim(), normalizedEmail, normalizedPhone, String(membership_tier).toUpperCase(), points, id]
+    );
+
+    const previousPoints = Number(existing[0].loyalty_points || 0);
+    const pointDelta = points - previousPoints;
+    if (pointDelta !== 0) {
+      await pool.query(
+        `INSERT INTO loyalty_history (user_id, points_change, action_type, description)
+         VALUES (?, ?, 'ADMIN_ADJUSTMENT', ?)` ,
+        [id, pointDelta, `Admin điều chỉnh điểm hội viên từ ${previousPoints} thành ${points} điểm.`]
+      );
+    }
+
+    return res.json({
+      success: true, status: "success", message: "Đã cập nhật tài khoản và thông tin hội viên.",
+      data: { id, membership_tier: String(membership_tier).toUpperCase(), loyalty_points: points }
+    });
+  } catch (error) {
+    if (error.code === "ER_DUP_ENTRY") return res.status(409).json({ success: false, message: "Email hoặc số điện thoại đã được tài khoản khác sử dụng." });
+    console.error("adminUpdateUser:", error);
+    return res.status(500).json({ success: false, message: "Không thể cập nhật tài khoản: " + error.message });
+  }
+}
+
 module.exports = {
   getProfile,
   updateProfile,
@@ -622,6 +681,7 @@ module.exports = {
   getAllDrivers,
   createDriverAccount,
   adminGetUsers,
+  adminUpdateUser,
   adminUpdateUserStatus,
   adminDeleteUser,
 };

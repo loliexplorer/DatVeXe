@@ -217,6 +217,7 @@ function DriverPortal({ user }) {
   );
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [expandedNotifIds, setExpandedNotifIds] = useState(() => new Set());
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [busyId, setBusyId] = useState(null);
@@ -772,11 +773,18 @@ function DriverPortal({ user }) {
                                       cls: "bg-brand-50 text-brand-700",
                                     };
                           return (
-                            <button
+                            <div
                               key={item.id}
-                              type="button"
+                              role="button"
+                              tabIndex={0}
                               onClick={() => handlePopupNotifClick(item)}
-                              className={`w-full text-left px-4 py-3.5 hover:bg-slate-50 transition flex items-start gap-3 ${
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  handlePopupNotifClick(item);
+                                }
+                              }}
+                              className={`w-full text-left px-4 py-3.5 hover:bg-slate-50 transition flex items-start gap-3 cursor-pointer ${
                                 isUnread ? "bg-brand-50/40" : ""
                               }`}
                             >
@@ -794,14 +802,33 @@ function DriverPortal({ user }) {
                                 <p className="text-xs font-bold text-slate-900 leading-snug">
                                   {item.title}
                                 </p>
-                                <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
+                                <p className={`text-[11px] text-slate-500 mt-0.5 whitespace-pre-wrap break-words ${
+                                  expandedNotifIds.has(item.id) ? "" : "line-clamp-2"
+                                }`}>
                                   {item.message}
                                 </p>
+                                {String(item.message || "").length > 90 && (
+                                  <button
+                                    type="button"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setExpandedNotifIds((previous) => {
+                                        const next = new Set(previous);
+                                        if (next.has(item.id)) next.delete(item.id);
+                                        else next.add(item.id);
+                                        return next;
+                                      });
+                                    }}
+                                    className="mt-1 text-[11px] font-bold text-brand-700 hover:text-brand-600"
+                                  >
+                                    {expandedNotifIds.has(item.id) ? "Thu gọn" : "Xem thêm"}
+                                  </button>
+                                )}
                               </div>
                               {isUnread && (
                                 <span className="w-2 h-2 rounded-full bg-brand-600 mt-1.5 shrink-0" />
                               )}
-                            </button>
+                            </div>
                           );
                         })
                       )}

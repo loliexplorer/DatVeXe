@@ -1,48 +1,45 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { getTripSeatsApi } from '../../services/busApi';
 import { Check, Disc, Armchair, Sparkles, Crown } from 'lucide-react';
 
 export default function SeatMap({ trip, selectedSeats, onToggleSeat, onProceed }) {
   const isLimousine = trip.busType === "LIMOUSINE";
+  const isSeatBus = trip.busType === "SEAT";
   const [activeFloor, setActiveFloor] = useState(1);
+  const [seatData, setSeatData] = useState([]);
+  const [seatLoading, setSeatLoading] = useState(true);
+  const [seatError, setSeatError] = useState("");
 
-  // Sinh danh sách ghế dựa theo loại xe
-  let currentSeats = [];
+  useEffect(() => {
+    let active = true;
+    setSeatLoading(true);
+    setSeatError("");
+    getTripSeatsApi(trip.id)
+      .then((data) => {
+        if (active) setSeatData(Array.isArray(data?.seats) ? data.seats : []);
+      })
+      .catch((error) => {
+        if (active) setSeatError(error.message || "Không thể tải sơ đồ ghế.");
+      })
+      .finally(() => { if (active) setSeatLoading(false); });
+    return () => { active = false; };
+  }, [trip.id]);
 
-  if (isLimousine) {
-    // Xe Limousine 12 chỗ (1 tầng duy nhất, mã ghế L01 - L12)
-    currentSeats = Array.from({ length: 12 }, (_, i) => {
-      const code = `L${String(i + 1).padStart(2, '0')}`;
-      return {
-        code,
-        floor: 1,
-        type: i >= 2 && i <= 7 ? "VIP MASSAGE" : "TIÊU CHUẨN",
-        isBooked: trip.bookedSeats?.includes(code)
-      };
-    });
-  } else {
-    // Xe Giường nằm 20 chỗ (2 tầng: A01-A10 tầng 1, B01-B10 tầng 2)
-    const floor1Seats = Array.from({ length: 10 }, (_, i) => {
-      const code = `A${String(i + 1).padStart(2, '0')}`;
-      return {
-        code,
-        floor: 1,
-        type: i < 2 ? "CABIN VIP" : "GIƯỜNG ĐƠN",
-        isBooked: trip.bookedSeats?.includes(code)
-      };
-    });
-
-    const floor2Seats = Array.from({ length: 10 }, (_, i) => {
-      const code = `B${String(i + 1).padStart(2, '0')}`;
-      return {
-        code,
-        floor: 2,
-        type: i < 2 ? "CABIN VIP" : "GIƯỜNG ĐƠN",
-        isBooked: trip.bookedSeats?.includes(code)
-      };
-    });
-
-    currentSeats = activeFloor === 1 ? floor1Seats : floor2Seats;
-  }
+  const floors = useMemo(() => [...new Set(seatData.map((seat) => Number(seat.floor_number)))].sort(), [seatData]);
+  const visibleFloor = floors.includes(activeFloor) ? activeFloor : (floors[0] || 1);
+  const currentSeats = seatData.filter((seat) => Number(seat.floor_number) === visibleFloor);
+  const seatsByPosition = ["LEFT", "CENTER", "RIGHT"].map((position) => ({
+    position,
+    seats: currentSeats
+      .filter((seat) => (seat.row_position || "LEFT") === position)
+      .sort((a, b) => Number(a.position_index || 0) - Number(b.position_index || 0))
+      .map((seat) => ({
+        code: seat.seat_code,
+        floor: Number(seat.floor_number),
+        type: seat.seat_type === "VIP" ? "VIP" : (isSeatBus ? "GHẾ TIÊU CHUẨN" : "GIƯỜNG TIÊU CHUẨN"),
+        isBooked: Boolean(seat.is_booked),
+      })),
+  }));
 
   const totalPrice = selectedSeats.length * trip.price;
 
@@ -58,7 +55,7 @@ export default function SeatMap({ trip, selectedSeats, onToggleSeat, onProceed }
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="font-bold text-slate-800 text-base">
-                  {isLimousine ? "Sơ đồ xe Limousine 12 chỗ VIP" : "Sơ đồ xe Giường nằm 20 chỗ"}
+                  {isLimousine ? "Sơ đồ xe Limousine" : isSeatBus ? "Sơ đồ xe ghế ngồi" : "Sơ đồ xe giường nằm"}
                 </h4>
                 {isLimousine && (
                   <span className="flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
@@ -67,37 +64,17 @@ export default function SeatMap({ trip, selectedSeats, onToggleSeat, onProceed }
                 )}
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                {isLimousine 
-                  ? "Xe 1 tầng rộng rãi, ghế ngả bọc da cao cấp" 
-                  : "Bấm vào ghế để chọn hoặc bỏ chọn tầng dưới / tầng trên"}
+                Bấm vào vị trí còn trống để chọn chỗ. Sơ đồ được lấy theo cấu hình xe.
               </p>
             </div>
 
             {/* Chỉ hiện nút chuyển tầng nếu là xe Giường nằm 2 tầng */}
-            {!isLimousine && (
-              <div className="flex p-1 bg-slate-100 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setActiveFloor(1)}
-                  className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    activeFloor === 1 
-                      ? "bg-brand-600 text-white shadow-sm" 
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  Tầng dưới (A)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveFloor(2)}
-                  className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                    activeFloor === 2 
-                      ? "bg-brand-600 text-white shadow-sm" 
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  Tầng trên (B)
-                </button>
+            {floors.length > 1 && (
+              <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
+                {floors.map((floor) => <button key={floor} type="button" onClick={() => setActiveFloor(floor)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold ${visibleFloor === floor ? "bg-brand-600 text-white shadow-sm" : "text-slate-600"}`}>
+                  Tầng {floor}
+                </button>)}
               </div>
             )}
           </div>
@@ -116,25 +93,39 @@ export default function SeatMap({ trip, selectedSeats, onToggleSeat, onProceed }
               </span>
             </div>
 
-            {/* Lưới bố trí ghế ngồi */}
-            {isLimousine ? (
-              /* Bố trí xe Limousine 12 chỗ: 2 ghế đầu + 3 hàng ghế đôi 2 bên */
-              <div className="space-y-4">
-                {/* 2 Ghế đầu cạnh tài xế (L01, L02) */}
-                <div className="grid grid-cols-2 gap-4 pb-3 border-b border-dashed border-slate-200">
-                  {currentSeats.slice(0, 2).map(seat => renderSeatButton(seat))}
-                </div>
-
-                {/* Các ghế khoang VIP phía sau (L03 -> L12) */}
-                <div className="grid grid-cols-2 gap-4">
-                  {currentSeats.slice(2).map(seat => renderSeatButton(seat))}
-                </div>
-              </div>
+            {/* Sơ đồ lấy trực tiếp từ cấu hình ghế trong database */}
+            {seatLoading ? (
+              <p className="py-8 text-center text-sm text-slate-500">Đang tải sơ đồ ghế...</p>
+            ) : seatError ? (
+              <p className="py-8 text-center text-sm text-rose-600">{seatError}</p>
+            ) : currentSeats.length === 0 ? (
+              <p className="py-8 text-center text-sm text-rose-600">Xe chưa được cấu hình sơ đồ ghế.</p>
             ) : (
-              /* Bố trí xe Giường nằm: 2 dãy đối xứng */
-              <div className="grid grid-cols-2 gap-4 sm:gap-6">
-                {currentSeats.map(seat => renderSeatButton(seat))}
-              </div>
+              isSeatBus ? (
+                <div className="grid grid-cols-[1fr_34px_1fr] items-start gap-2">
+                  {["LEFT", "AISLE", "RIGHT"].map((side) => {
+                    if (side === "AISLE") return <div key={side} className="flex h-full min-h-40 items-center justify-center border-x border-dashed border-slate-200 text-[10px] font-bold tracking-widest text-slate-400 [writing-mode:vertical-rl]">LỐI ĐI</div>;
+                    const seats = seatsByPosition.find(group => group.position === side)?.seats || [];
+                    return <div key={side} className="min-w-0">
+                      <p className="mb-2 text-center text-[10px] font-bold uppercase text-slate-400">{side === "LEFT" ? "Bên trái" : "Bên phải"}</p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {seats.map((seat) => renderSeatButton(seat))}
+                      </div>
+                    </div>;
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-3">
+                  {seatsByPosition.map((row) => (
+                    <div key={row.position} className="min-w-0 space-y-2">
+                      <p className="text-center text-[10px] font-bold uppercase text-slate-400">
+                        {row.position === "LEFT" ? "Bên trái" : row.position === "CENTER" ? "Ở giữa" : "Bên phải"}
+                      </p>
+                      {row.seats.map((seat) => renderSeatButton(seat))}
+                    </div>
+                  ))}
+                </div>
+              )
             )}
 
             {/* Chú thích màu sắc */}
@@ -234,7 +225,7 @@ export default function SeatMap({ trip, selectedSeats, onToggleSeat, onProceed }
         type="button"
         disabled={isBooked}
         onClick={() => onToggleSeat(seat.code)}
-        className={`h-16 rounded-xl flex items-center justify-between px-3 transition-all relative border-2 ${
+        className={`${isSeatBus ? "min-h-14 flex-col justify-center gap-1 px-1 py-2" : "h-16 justify-between px-3"} rounded-xl flex items-center transition-all relative border-2 ${
           isBooked
             ? "bg-slate-200 border-slate-300 text-slate-400 cursor-not-allowed opacity-60"
             : isSelected
@@ -242,7 +233,7 @@ export default function SeatMap({ trip, selectedSeats, onToggleSeat, onProceed }
             : "bg-white hover:bg-emerald-50/80 border-slate-200 hover:border-brand-400 text-slate-700 cursor-pointer shadow-sm hover:scale-[1.02]"
         }`}
       >
-        <div className="flex items-center gap-2">
+        <div className={`${isSeatBus ? "flex-col gap-1" : "flex-row gap-2"} flex items-center`}>
           <Armchair className={`w-6 h-6 ${isSelected ? "text-white" : isBooked ? "text-slate-400" : isLimousine ? "text-amber-600" : "text-brand-600"}`} />
           <div className="text-left">
             <span className="font-extrabold text-sm block leading-none">{seat.code}</span>

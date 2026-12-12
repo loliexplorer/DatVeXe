@@ -45,6 +45,7 @@ export function normalizeTrip(t) {
     departureTime: t.departure_time,
     arrivalTime: t.arrival_time,
     departureFull: t.departure_full,
+    arrivalFull: t.arrival_full,
     duration: t.duration,
     price: Number(t.price || 0),
     totalSeats: Number(t.total_seats || 20),
@@ -217,7 +218,8 @@ export async function webhookPaymentApi({ payment_id, transaction_id, gateway_st
 export async function sendBookingEmailApi(payload) {
   return requestJson('/api/notifications/booking-confirmation', {
     method: 'POST',
-    body: payload
+    body: payload,
+    auth: true
   });
 }
 

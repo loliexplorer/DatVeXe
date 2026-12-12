@@ -52,7 +52,7 @@ export default function Navbar({
               Trang chủ
             </button>
 
-            <a href="#popular-routes" className={navText}>
+            <a href="/#popular-routes" className={navText}>
               Tuyến phổ biến
             </a>
 

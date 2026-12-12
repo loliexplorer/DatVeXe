@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const stationController = require('../controllers/stationController');
+const { authenticateToken } = require('../middlewares/authMiddleware');
+const { authorizeRoles } = require('../middlewares/roleMiddleware');
 
 /**
  * @swagger
@@ -33,4 +35,11 @@ router.get('/stations', stationController.getAllStations);
  */
 router.get('/routes', stationController.getAllRoutes);
 
+
+router.post('/admin/stations', authenticateToken, authorizeRoles('ADMIN'), stationController.createStation);
+router.put('/admin/stations/:id', authenticateToken, authorizeRoles('ADMIN'), stationController.updateStation);
+router.delete('/admin/stations/:id', authenticateToken, authorizeRoles('ADMIN'), stationController.deleteStation);
+router.post('/admin/routes', authenticateToken, authorizeRoles('ADMIN'), stationController.createRoute);
+router.put('/admin/routes/:id', authenticateToken, authorizeRoles('ADMIN'), stationController.updateRoute);
+router.delete('/admin/routes/:id', authenticateToken, authorizeRoles('ADMIN'), stationController.deleteRoute);
 module.exports = router;

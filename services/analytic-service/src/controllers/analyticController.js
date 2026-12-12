@@ -1,4 +1,4 @@
-const pool = require('../config/db');
+const pool = require("../config/db");
 
 // 1. Tổng quan Dashboard Admin (Tổng hợp trực tiếp dữ liệu thực tế từ hệ thống)
 const getOverview = async (req, res) => {
@@ -28,24 +28,32 @@ const getOverview = async (req, res) => {
     `);
 
     const [[driverSummary]] = await pool.query(`
-      SELECT
-        (SELECT COUNT(*) FROM user_db.driver_profiles WHERE status = 'ACTIVE') AS active_drivers,
-        (SELECT COUNT(*) FROM dispatch_db.driver_assignments WHERE status = 'COMPLETED') AS completed_trips,
-        (SELECT COALESCE(ROUND(AVG(rating), 2), 5.00) FROM trip_db.reviews) AS avg_driver_rating
-    `);
+  SELECT
+    (
+      SELECT COUNT(*)
+      FROM user_db.driver_profiles dp
+      JOIN user_db.users u ON u.id = dp.user_id
+      WHERE u.role_id = 3
+        AND u.deleted_at IS NULL
+        AND u.is_active = 1
+        AND dp.status = 'ACTIVE'
+    ) AS active_drivers,
+    (SELECT COUNT(*) FROM dispatch_db.driver_assignments WHERE status = 'COMPLETED') AS completed_trips,
+    (SELECT COALESCE(ROUND(AVG(rating), 2), 5.00) FROM trip_db.reviews) AS avg_driver_rating
+`);
 
     return res.status(200).json({
       success: true,
       data: {
         revenue_summary: revenueSummary,
         operations_summary: operationsSummary,
-        driver_summary: driverSummary
-      }
+        driver_summary: driverSummary,
+      },
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: 'Lỗi server khi lấy tổng quan thống kê: ' + error.message
+      message: "Lỗi server khi lấy tổng quan thống kê: " + error.message,
     });
   }
 };
@@ -55,15 +63,16 @@ const getRevenueChart = async (req, res) => {
   const { days = 7, from, to } = req.query;
 
   try {
-    let whereClause = '';
+    let whereClause = "";
     const params = [];
 
     if (from && to) {
-      whereClause = 'WHERE stat_date BETWEEN ? AND ?';
+      whereClause = "WHERE stat_date BETWEEN ? AND ?";
       params.push(from, to);
     } else {
       const limitDays = Math.min(Math.max(Number(days) || 7, 1), 90);
-      whereClause = 'WHERE stat_date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL ? DAY), "%Y-%m-%d")';
+      whereClause =
+        'WHERE stat_date >= DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL ? DAY), "%Y-%m-%d")';
       params.push(limitDays - 1);
     }
 
@@ -110,12 +119,12 @@ const getRevenueChart = async (req, res) => {
     return res.status(200).json({
       success: true,
       total_days: rows.length,
-      data: rows
+      data: rows,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: 'Lỗi server khi lấy dữ liệu doanh thu: ' + error.message
+      message: "Lỗi server khi lấy dữ liệu doanh thu: " + error.message,
     });
   }
 };
@@ -158,12 +167,12 @@ const getTopRoutes = async (req, res) => {
     return res.status(200).json({
       success: true,
       total: rows.length,
-      data: rows
+      data: rows,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: 'Lỗi server khi lấy thống kê tuyến đường: ' + error.message
+      message: "Lỗi server khi lấy thống kê tuyến đường: " + error.message,
     });
   }
 };
@@ -213,24 +222,31 @@ const getDriverPerformance = async (req, res) => {
     return res.status(200).json({
       success: true,
       total: rows.length,
-      data: rows
+      data: rows,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: 'Lỗi server khi lấy báo cáo hiệu suất tài xế: ' + error.message
+      message: "Lỗi server khi lấy báo cáo hiệu suất tài xế: " + error.message,
     });
   }
 };
 
 // 5. Ghi nhận sự kiện thống kê mới (Đặt vé / Hoàn tiền)
 const recordEvent = async (req, res) => {
-  const { event_type, stat_date, route_name, seats_count = 1, amount } = req.body;
+  const {
+    event_type,
+    stat_date,
+    route_name,
+    seats_count = 1,
+    amount,
+  } = req.body;
 
   if (!event_type || amount === undefined) {
     return res.status(400).json({
       success: false,
-      message: 'Vui lòng cung cấp event_type (BOOKING_PAID | BOOKING_REFUNDED) và amount!'
+      message:
+        "Vui lòng cung cấp event_type (BOOKING_PAID | BOOKING_REFUNDED) và amount!",
     });
   }
 
@@ -243,7 +259,7 @@ const recordEvent = async (req, res) => {
   try {
     await connection.beginTransaction();
 
-    if (normalizedType === 'BOOKING_PAID') {
+    if (normalizedType === "BOOKING_PAID") {
       await connection.execute(
         `INSERT INTO daily_revenue_stats (stat_date, total_bookings, total_tickets, gross_revenue, refund_amount, net_revenue)
          VALUES (?, 1, ?, ?, 0, ?)
@@ -252,7 +268,7 @@ const recordEvent = async (req, res) => {
            total_tickets = total_tickets + VALUES(total_tickets),
            gross_revenue = gross_revenue + VALUES(gross_revenue),
            net_revenue = net_revenue + VALUES(net_revenue)`,
-        [targetDate, numSeats, numAmount, numAmount]
+        [targetDate, numSeats, numAmount, numAmount],
       );
 
       if (route_name) {
@@ -262,39 +278,42 @@ const recordEvent = async (req, res) => {
                total_revenue = total_revenue + ?,
                occupancy_rate = LEAST(100.00, ROUND(((seats_sold + ?) / GREATEST(total_seats_capacity, 1)) * 100, 2))
            WHERE route_name = ?`,
-          [numSeats, numAmount, numSeats, route_name]
+          [numSeats, numAmount, numSeats, route_name],
         );
       }
-    } else if (normalizedType === 'BOOKING_REFUNDED') {
+    } else if (normalizedType === "BOOKING_REFUNDED") {
       await connection.execute(
         `INSERT INTO daily_revenue_stats (stat_date, total_bookings, total_tickets, gross_revenue, refund_amount, net_revenue)
          VALUES (?, 0, 0, 0, ?, ?)
          ON DUPLICATE KEY UPDATE
            refund_amount = refund_amount + VALUES(refund_amount),
            net_revenue = GREATEST(0, net_revenue - VALUES(refund_amount))`,
-        [targetDate, numAmount, 0]
+        [targetDate, numAmount, 0],
       );
     } else {
       await connection.rollback();
       return res.status(400).json({
         success: false,
-        message: 'event_type phải là BOOKING_PAID hoặc BOOKING_REFUNDED!'
+        message: "event_type phải là BOOKING_PAID hoặc BOOKING_REFUNDED!",
       });
     }
 
     await connection.commit();
-    const [updatedDay] = await pool.execute('SELECT * FROM daily_revenue_stats WHERE stat_date = ?', [targetDate]);
+    const [updatedDay] = await pool.execute(
+      "SELECT * FROM daily_revenue_stats WHERE stat_date = ?",
+      [targetDate],
+    );
 
     return res.status(200).json({
       success: true,
       message: `Đã ghi nhận sự kiện ${normalizedType} vào thống kê ngày ${targetDate}!`,
-      data: updatedDay[0]
+      data: updatedDay[0],
     });
   } catch (error) {
     await connection.rollback();
     return res.status(500).json({
       success: false,
-      message: 'Lỗi server khi ghi nhận thống kê: ' + error.message
+      message: "Lỗi server khi ghi nhận thống kê: " + error.message,
     });
   } finally {
     connection.release();
@@ -306,5 +325,5 @@ module.exports = {
   getRevenueChart,
   getTopRoutes,
   getDriverPerformance,
-  recordEvent
+  recordEvent,
 };

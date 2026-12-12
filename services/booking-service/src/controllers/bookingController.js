@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const pool = require('../config/db');
 
 // Helper lấy thông tin chuyến từ trip-service và kiểm tra chuyến còn mở bán (SCHEDULED & chưa quá giờ xuất bến)
@@ -213,6 +214,12 @@ const createBooking = async (req, res) => {
     voucher_code
   } = req.body;
 
+  // Một đơn chỉ nhận đúng một voucher; từ chối payload gửi nhiều mã trực tiếp tới API.
+  if (Array.isArray(req.body?.voucher_codes) || Array.isArray(req.body?.vouchers) ||
+      (req.body?.voucher_code && typeof req.body.voucher_code !== 'string')) {
+    return res.status(400).json({ success:false, message:'Mỗi đơn đặt vé chỉ được áp dụng một mã voucher.' });
+  }
+
   if (!trip_id || !customer_name || !customer_phone || !customer_email || !Array.isArray(seats) || seats.length === 0) {
     return res.status(400).json({
       success: false,
@@ -249,9 +256,16 @@ const createBooking = async (req, res) => {
   if (voucher_code && String(voucher_code).trim() !== '') {
     const voucherServiceUrl = process.env.VOUCHER_SERVICE_URL || 'http://localhost:5006';
     try {
+      // Chuyển tiếp JWT của khách hàng để voucher-service xác định đúng user_id
+      // và áp dụng giới hạn per_user_limit ngay tại bước xác thực đơn đặt vé.
+      const voucherHeaders = { 'Content-Type': 'application/json' };
+      if (req.headers.authorization) {
+        voucherHeaders.Authorization = req.headers.authorization;
+      }
+
       const vResp = await fetch(`${voucherServiceUrl}/api/vouchers/validate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: voucherHeaders,
         body: JSON.stringify({
           code: String(voucher_code).trim().toUpperCase(),
           order_amount: rawTotalAmount,
@@ -320,9 +334,9 @@ const createBooking = async (req, res) => {
 
     // Tạo mã đơn ngẫu nhiên: BK + YYYYMMDD + 4 số ngẫu nhiên
     const now = new Date();
-    const dateStr = now.toISOString().slice(0, 10).replace(/-/g, '');
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const bookingCode = `BK${dateStr}-${randomSuffix}`;
+    const dateStr = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    const bookingNumber = crypto.randomInt(1000, 10000);
+    const bookingCode = `BK${dateStr}-${bookingNumber}`;
 
     // Lưu đơn đặt vé ở trạng thái PENDING (chờ payment-service webhook xác nhận sang CONFIRMED)
     const [bookingResult] = await connection.execute(
@@ -337,7 +351,8 @@ const createBooking = async (req, res) => {
 
     // Tạo vé và QR code cho từng ghế với đơn giá đã xác thực trên Server
     for (const seat of seats) {
-      const qrCode = `QR-TRIP${trip_id}-${seat.seat_code}-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const ticketRandom = Array.from({ length: 6 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[crypto.randomInt(36)]).join('');
+      const qrCode = `GC-${bookingCode}-T${String(trip_id).padStart(4, '0')}-${String(seat.seat_code).toUpperCase()}-${ticketRandom}`;
       const passengerName = seat.passenger_name || customer_name;
 
       const [ticketResult] = await connection.execute(

@@ -1,17 +1,48 @@
-const express = require('express');
+const express = require("express");
 const router = express.Router();
-const tripController = require('../controllers/tripController');
-const reviewController = require('../controllers/reviewController');
-const { authenticateToken, optionalAuth, authenticateInternalOrDriverOrAdmin } = require('../middlewares/authMiddleware');
-const { authorizeRoles } = require('../middlewares/roleMiddleware');
+const tripController = require("../controllers/tripController");
+const reviewController = require("../controllers/reviewController");
+const {
+  authenticateToken,
+  optionalAuth,
+  authenticateInternalOrDriverOrAdmin,
+} = require("../middlewares/authMiddleware");
+const { authorizeRoles } = require("../middlewares/roleMiddleware");
 
 // Admin Dashboard: danh sách chuyến, xe, trạng thái và đánh giá
-router.get('/admin/trips', authenticateToken, authorizeRoles('ADMIN'), tripController.adminGetTrips);
-router.patch('/admin/trips/:id/status', authenticateToken, authorizeRoles('ADMIN'), tripController.adminUpdateTripStatus);
-router.get('/admin/buses', authenticateToken, authorizeRoles('ADMIN'), tripController.adminGetBuses);
-router.patch('/admin/buses/:id/status', authenticateToken, authorizeRoles('ADMIN'), tripController.adminUpdateBusStatus);
-router.get('/admin/reviews', authenticateToken, authorizeRoles('ADMIN'), reviewController.getAllReviews);
-
+router.get(
+  "/admin/trips",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  tripController.adminGetTrips,
+);
+router.patch(
+  "/admin/trips/:id/status",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  tripController.adminUpdateTripStatus,
+);
+router.get(
+  "/admin/buses",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  tripController.adminGetBuses,
+);
+router.patch(
+  "/admin/buses/:id/status",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  tripController.adminUpdateBusStatus,
+);
+router.post("/admin/buses", authenticateToken, authorizeRoles("ADMIN"), tripController.adminCreateBus);
+router.put("/admin/buses/:id", authenticateToken, authorizeRoles("ADMIN"), tripController.adminUpdateBus);
+router.delete("/admin/buses/:id", authenticateToken, authorizeRoles("ADMIN"), tripController.adminDeleteBus);
+router.get(
+  "/admin/reviews",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  reviewController.getAllReviews,
+);
 
 /**
  * @swagger
@@ -63,7 +94,7 @@ router.get('/admin/reviews', authenticateToken, authorizeRoles('ADMIN'), reviewC
  *       200:
  *         description: Danh sách chuyến xe phù hợp
  */
-router.get('/trips', tripController.searchTrips);
+router.get("/trips", tripController.searchTrips);
 
 /**
  * @swagger
@@ -83,7 +114,7 @@ router.get('/trips', tripController.searchTrips);
  *       404:
  *         description: Không tìm thấy chuyến xe
  */
-router.get('/trips/:id', tripController.getTripById);
+router.get("/trips/:id", tripController.getTripById);
 
 /**
  * @swagger
@@ -101,7 +132,7 @@ router.get('/trips/:id', tripController.getTripById);
  *       200:
  *         description: Sơ đồ ghế và danh sách ghế còn trống
  */
-router.get('/trips/:id/seats', tripController.getTripSeats);
+router.get("/trips/:id/seats", tripController.getTripSeats);
 
 /**
  * @swagger
@@ -119,8 +150,13 @@ router.get('/trips/:id/seats', tripController.getTripSeats);
  *       200:
  *         description: Dữ liệu đo đạc GPS và thông tin tài xế đang lái
  */
-router.get('/trips/:id/tracking', tripController.getTripTracking);
-router.put('/trips/:id/tracking', authenticateToken, authorizeRoles('DRIVER', 'ADMIN'), tripController.updateTripTracking);
+router.get("/trips/:id/tracking", tripController.getTripTracking);
+router.put(
+  "/trips/:id/tracking",
+  authenticateToken,
+  authorizeRoles("DRIVER", "ADMIN"),
+  tripController.updateTripTracking,
+);
 
 /**
  * @swagger
@@ -138,7 +174,7 @@ router.put('/trips/:id/tracking', authenticateToken, authorizeRoles('DRIVER', 'A
  *       200:
  *         description: Danh sách đánh giá từ hành khách
  */
-router.get('/trips/:id/reviews', reviewController.getTripReviews);
+router.get("/trips/:id/reviews", reviewController.getTripReviews);
 
 /**
  * @swagger
@@ -177,7 +213,11 @@ router.get('/trips/:id/reviews', reviewController.getTripReviews);
  *       201:
  *         description: Gửi đánh giá thành công
  */
-router.post('/trips/:id/reviews', optionalAuth, reviewController.createTripReview);
+router.post(
+  "/trips/:id/reviews",
+  authenticateToken,
+  reviewController.createTripReview,
+);
 
 /**
  * @swagger
@@ -219,7 +259,12 @@ router.post('/trips/:id/reviews', optionalAuth, reviewController.createTripRevie
  *       403:
  *         description: Yêu cầu quyền ADMIN
  */
-router.post('/admin/trips', authenticateToken, authorizeRoles('ADMIN'), tripController.createTrip);
+router.post(
+  "/admin/trips",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  tripController.createTrip,
+);
 
 /**
  * @swagger
@@ -255,7 +300,12 @@ router.post('/admin/trips', authenticateToken, authorizeRoles('ADMIN'), tripCont
  *       200:
  *         description: Cập nhật thành công
  */
-router.put('/admin/trips/:id', authenticateToken, authorizeRoles('ADMIN'), tripController.updateTrip);
+router.put(
+  "/admin/trips/:id",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  tripController.updateTrip,
+);
 
 /**
  * @swagger
@@ -275,7 +325,12 @@ router.put('/admin/trips/:id', authenticateToken, authorizeRoles('ADMIN'), tripC
  *       200:
  *         description: Đã hủy chuyến xe thành công
  */
-router.delete('/admin/trips/:id', authenticateToken, authorizeRoles('ADMIN'), tripController.deleteTrip);
+router.delete(
+  "/admin/trips/:id",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  tripController.deleteTrip,
+);
 
 /**
  * @swagger
@@ -307,6 +362,10 @@ router.delete('/admin/trips/:id', authenticateToken, authorizeRoles('ADMIN'), tr
  *       200:
  *         description: Cập nhật trạng thái thành công
  */
-router.patch('/driver/trips/:id/status', authenticateInternalOrDriverOrAdmin, tripController.updateTripStatus);
+router.patch(
+  "/driver/trips/:id/status",
+  authenticateInternalOrDriverOrAdmin,
+  tripController.updateTripStatus,
+);
 
 module.exports = router;

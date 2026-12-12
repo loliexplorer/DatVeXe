@@ -47,7 +47,7 @@ const SERVICE_ROUTES = [
   {
     name: "trip-service",
     target: process.env.TRIP_SERVICE_URL || "http://localhost:5002",
-    paths: ["/api/stations", "/api/trips"],
+    paths: ["/api/stations", "/api/routes", "/api/trips"],
     description:
       "Bến xe, Tìm chuyến, Sơ đồ ghế 2 tầng, GPS Realtime & Đánh giá",
   },

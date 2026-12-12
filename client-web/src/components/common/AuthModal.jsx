@@ -43,6 +43,10 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
         setErrorMessage("Vui lòng điền đầy đủ tất cả các trường thông tin!");
         return;
       }
+      if (!/^0\d{9}$/.test(phone.trim())) {
+        setErrorMessage("Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0912345678).");
+        return;
+      }
       if (password.length < 6) {
         setErrorMessage("Mật khẩu phải có tối thiểu 6 ký tự!");
         return;
@@ -267,10 +271,15 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess }) {
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel"
                       required
+                      pattern="0[0-9]{9}"
+                      maxLength={10}
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="0901234567"
+                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      title="Nhập đúng 10 chữ số, bắt đầu bằng 0. Ví dụ: 0912345678"
+                      placeholder="0912345678"
                       className="w-full pl-10 pr-3.5 py-2 rounded-xl border border-slate-300 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 outline-none text-sm font-medium"
                     />
                   </div>

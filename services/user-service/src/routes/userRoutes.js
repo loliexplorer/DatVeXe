@@ -161,6 +161,12 @@ router.get(
   authorizeRoles("ADMIN"),
   userController.adminGetUsers,
 );
+router.put(
+  "/admin/users/:id",
+  authenticateToken,
+  authorizeRoles("ADMIN"),
+  userController.adminUpdateUser,
+);
 router.patch(
   "/admin/users/:id/status",
   authenticateToken,

@@ -76,6 +76,8 @@ router.get('/assignments', authMiddleware, roleMiddleware('ADMIN'), dispatchCont
  *         description: "Phân công thành công"
  */
 router.post('/assignments', authMiddleware, roleMiddleware('ADMIN'), dispatchController.createAssignment);
+router.put('/assignments/:id', authMiddleware, roleMiddleware('ADMIN'), dispatchController.updateAssignment);
+router.delete('/assignments/:id', authMiddleware, roleMiddleware('ADMIN'), dispatchController.cancelAssignment);
 
 /**
  * @swagger

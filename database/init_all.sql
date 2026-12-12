@@ -58,7 +58,7 @@ CREATE TABLE `loyalty_history` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `user_id` INT NOT NULL,
     `points_change` INT NOT NULL COMMENT 'Dương là tích điểm, âm là tiêu điểm',
-    `action_type` ENUM('WELCOME_BONUS', 'TRIP_REWARD', 'REDEEM_DISCOUNT', 'TIER_UPGRADE') NOT NULL,
+    `action_type` ENUM('WELCOME_BONUS', 'TRIP_REWARD', 'REDEEM_DISCOUNT', 'TIER_UPGRADE', 'ADMIN_ADJUSTMENT') NOT NULL,
     `description` VARCHAR(255) NULL,
     `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT `fk_loyalty_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
@@ -100,6 +100,7 @@ USE `trip_db`;
 DROP TABLE IF EXISTS `trip_live_locations`;
 DROP TABLE IF EXISTS `reviews`;
 DROP TABLE IF EXISTS `trips`;
+DROP TABLE IF EXISTS `trip_schedules`;
 DROP TABLE IF EXISTS `seats`;
 DROP TABLE IF EXISTS `buses`;
 DROP TABLE IF EXISTS `routes`;
@@ -145,21 +146,45 @@ CREATE TABLE `seats` (
     `seat_code` VARCHAR(10) NOT NULL,
     `floor_number` INT NOT NULL DEFAULT 1,
     `seat_type` ENUM('STANDARD', 'VIP') DEFAULT 'STANDARD',
+    `row_position` ENUM('LEFT', 'CENTER', 'RIGHT') NOT NULL DEFAULT 'LEFT',
+    `position_index` INT NOT NULL DEFAULT 1,
     CONSTRAINT `fk_seat_bus` FOREIGN KEY (`bus_id`) REFERENCES `buses` (`id`) ON DELETE CASCADE,
     UNIQUE KEY `uk_bus_seat` (`bus_id`, `seat_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 5. Bảng chuyến xe theo lịch trình
+-- 5. Bảng lịch chạy định kỳ (tự động sinh chuyến)
+CREATE TABLE `trip_schedules` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `route_id` INT NOT NULL,
+    `departure_time` TIME NOT NULL,
+    `weekdays` VARCHAR(20) NOT NULL DEFAULT '0,1,2,3,4,5,6' COMMENT '0=CN, 1=T2, ..., 6=T7',
+    `effective_from` DATE NOT NULL,
+    `effective_until` DATE NULL,
+    `bus_type` ENUM('SEAT', 'SLEEPER', 'LIMOUSINE') NULL,
+    `price` DECIMAL(10,2) NULL,
+    `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+    `created_by` INT NULL,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_schedule_active_dates` (`is_active`, `effective_from`, `effective_until`),
+    CONSTRAINT `fk_schedule_route` FOREIGN KEY (`route_id`) REFERENCES `routes` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6. Bảng chuyến xe theo lịch trình
 CREATE TABLE `trips` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `route_id` INT NOT NULL,
     `bus_id` INT NOT NULL,
     `driver_id` INT NOT NULL, -- ID Tài xế phụ trách (Logic Ref từ user_db)
+    `schedule_id` INT NULL,
     `departure_time` DATETIME NOT NULL,
     `arrival_time` DATETIME NOT NULL,
     `price` DECIMAL(10,2) NOT NULL,
     `status` ENUM('SCHEDULED', 'DEPARTED', 'COMPLETED', 'CANCELLED') DEFAULT 'SCHEDULED',
+    `cancel_reason` VARCHAR(500) NULL,
+    `cancelled_at` DATETIME NULL,
     `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_trip_schedule_departure` (`schedule_id`, `departure_time`),
     CONSTRAINT `fk_trip_route` FOREIGN KEY (`route_id`) REFERENCES `routes` (`id`),
     CONSTRAINT `fk_trip_bus` FOREIGN KEY (`bus_id`) REFERENCES `buses` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -208,17 +233,17 @@ INSERT INTO `buses` (`id`, `plate_number`, `bus_type`, `floor_count`, `total_sea
 (1, '29B-998.88', 'SLEEPER', 2, 20, 'ACTIVE'),
 (2, '51B-123.45', 'LIMOUSINE', 1, 12, 'ACTIVE');
 
--- Khởi tạo ghế cho xe 1 (Tầng 1)
-INSERT INTO `seats` (`bus_id`, `seat_code`, `floor_number`, `seat_type`) VALUES
-(1, 'A01', 1, 'VIP'), (1, 'A02', 1, 'VIP'), (1, 'A03', 1, 'STANDARD'), (1, 'A04', 1, 'STANDARD'),
-(1, 'A05', 1, 'STANDARD'), (1, 'A06', 1, 'STANDARD'), (1, 'A07', 1, 'STANDARD'), (1, 'A08', 1, 'STANDARD'),
-(1, 'A09', 1, 'STANDARD'), (1, 'A10', 1, 'STANDARD');
+-- Khởi tạo ghế cho xe 1 (Tầng 1: 4 Trái, 2 Giữa, 4 Phải)
+INSERT INTO `seats` (`bus_id`, `seat_code`, `floor_number`, `seat_type`, `row_position`, `position_index`) VALUES
+(1, 'A01', 1, 'VIP', 'LEFT', 1), (1, 'A02', 1, 'VIP', 'LEFT', 2), (1, 'A03', 1, 'STANDARD', 'LEFT', 3), (1, 'A04', 1, 'STANDARD', 'LEFT', 4),
+(1, 'A05', 1, 'STANDARD', 'CENTER', 1), (1, 'A06', 1, 'STANDARD', 'CENTER', 2),
+(1, 'A07', 1, 'STANDARD', 'RIGHT', 1), (1, 'A08', 1, 'STANDARD', 'RIGHT', 2), (1, 'A09', 1, 'STANDARD', 'RIGHT', 3), (1, 'A10', 1, 'STANDARD', 'RIGHT', 4);
 
--- Khởi tạo ghế cho xe 1 (Tầng 2)
-INSERT INTO `seats` (`bus_id`, `seat_code`, `floor_number`, `seat_type`) VALUES
-(1, 'B01', 2, 'VIP'), (1, 'B02', 2, 'VIP'), (1, 'B03', 2, 'STANDARD'), (1, 'B04', 2, 'STANDARD'),
-(1, 'B05', 2, 'STANDARD'), (1, 'B06', 2, 'STANDARD'), (1, 'B07', 2, 'STANDARD'), (1, 'B08', 2, 'STANDARD'),
-(1, 'B09', 2, 'STANDARD'), (1, 'B10', 2, 'STANDARD');
+-- Khởi tạo ghế cho xe 1 (Tầng 2: 4 Trái, 2 Giữa, 4 Phải)
+INSERT INTO `seats` (`bus_id`, `seat_code`, `floor_number`, `seat_type`, `row_position`, `position_index`) VALUES
+(1, 'B01', 2, 'VIP', 'LEFT', 1), (1, 'B02', 2, 'VIP', 'LEFT', 2), (1, 'B03', 2, 'STANDARD', 'LEFT', 3), (1, 'B04', 2, 'STANDARD', 'LEFT', 4),
+(1, 'B05', 2, 'STANDARD', 'CENTER', 1), (1, 'B06', 2, 'STANDARD', 'CENTER', 2),
+(1, 'B07', 2, 'STANDARD', 'RIGHT', 1), (1, 'B08', 2, 'STANDARD', 'RIGHT', 2), (1, 'B09', 2, 'STANDARD', 'RIGHT', 3), (1, 'B10', 2, 'STANDARD', 'RIGHT', 4);
 
 -- Khởi tạo chuyến xe mẫu chạy ngày mai (Tài xế id = 2 phụ trách)
 INSERT INTO `trips` (`id`, `route_id`, `bus_id`, `driver_id`, `departure_time`, `arrival_time`, `price`, `status`) VALUES
@@ -400,7 +425,9 @@ CREATE TABLE `vouchers` (
     `min_order_amount` DECIMAL(10,2) NOT NULL DEFAULT 0,
     `route_filter` VARCHAR(100) NULL, -- NULL = áp dụng mọi tuyến, hoặc tên điểm đến/tuyến (VD: "Sa Pa")
     `usage_limit` INT NOT NULL DEFAULT 100,
+    `per_user_limit` INT NOT NULL DEFAULT 1,
     `used_count` INT NOT NULL DEFAULT 0,
+    `allow_stack` BOOLEAN NOT NULL DEFAULT FALSE,
     `start_date` DATETIME NOT NULL,
     `end_date` DATETIME NOT NULL,
     `is_active` BOOLEAN NOT NULL DEFAULT TRUE,

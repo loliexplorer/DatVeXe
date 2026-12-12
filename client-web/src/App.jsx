@@ -5,11 +5,11 @@ import { getToken, clearToken, getProfileApi } from "./services/userApi";
 import { localDateFromToday } from "./utils/date";
 import {
   searchTripsApi,
+  getTripDetailApi,
   getTripSeatsApi,
   getTripReviewsApi,
   addTripReviewApi,
   getMyBookingsApi,
-  getTripDetailApi,
   cancelBookingApi,
   sendRefundEmailApi,
 } from "./services/busApi";
@@ -46,6 +46,91 @@ import {
   Moon,
   Clock4,
 } from "lucide-react";
+
+
+// Chuẩn hóa dữ liệu chuyến vì API tìm kiếm trả camelCase, còn API chi tiết
+// /trips/:id trả các cột SQL dạng snake_case.
+const firstDefined = (...values) =>
+  values.find((value) => value !== undefined && value !== null && value !== "");
+
+const formatTripTime = (value) => {
+  if (!value) return "--:--";
+  const text = String(value);
+  // Giá trị đã là HH:mm hoặc HH:mm:ss.
+  if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(text)) return text.slice(0, 5);
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? text
+    : date.toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+};
+
+const formatTripDate = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? String(value)
+    : date.toLocaleDateString("vi-VN");
+};
+
+const normalizeBookedTrip = (trip, booking) => {
+  if (!trip) return null;
+
+  const departureFull = firstDefined(
+    trip.departureFull, trip.departure_full, trip.departure_time
+  );
+  const arrivalFull = firstDefined(
+    trip.arrivalFull, trip.arrival_full, trip.arrival_time
+  );
+  const busType = String(firstDefined(trip.busType, trip.bus_type, "")).toUpperCase();
+  const busTypeName = firstDefined(
+    trip.busTypeName,
+    trip.bus_type_name,
+    busType === "SEAT" ? "Xe ghế ngồi" :
+      busType === "LIMOUSINE" ? "Xe Limousine" :
+        busType === "SLEEPER" ? "Xe giường nằm" : "Xe khách"
+  );
+  const busName = firstDefined(
+    trip.busName, trip.bus_name,
+    busType === "LIMOUSINE" ? "GreenC Limousine" : "GreenC Express"
+  );
+  const originStation = firstDefined(
+    trip.originStation, trip.origin_station, trip.origin_station_name
+  );
+  const originCity = firstDefined(trip.originCity, trip.origin_city);
+  const destinationStation = firstDefined(
+    trip.destStation, trip.destinationStation, trip.dest_station,
+    trip.destination_station, trip.destination_station_name
+  );
+  const destinationCity = firstDefined(
+    trip.destinationCity, trip.destination_city, trip.dest_city
+  );
+
+  return {
+    ...trip,
+    busName,
+    busTypeName,
+    plateNumber: firstDefined(trip.plateNumber, trip.plate_number, ""),
+    originStation,
+    originCity,
+    destStation: destinationStation,
+    destinationCity,
+    departureFull,
+    arrivalFull,
+    departureTime: formatTripTime(firstDefined(
+      trip.departureTime, trip.departure_time, departureFull
+    )),
+    arrivalTime: formatTripTime(firstDefined(
+      trip.arrivalTime, trip.arrival_time, arrivalFull
+    )),
+    departureDate: formatTripDate(departureFull) ||
+      formatTripDate(booking?.created_at),
+    arrivalDate: formatTripDate(arrivalFull),
+  };
+};
 
 export default function App() {
   // Trạng thái tài khoản người dùng đăng nhập (Khởi tạo null, tự động khôi phục từ JWT Token nếu có)
@@ -117,41 +202,53 @@ export default function App() {
     }
     try {
       const bookings = await getMyBookingsApi();
-      const tripIds = [...new Set(bookings.map((b) => b.trip_id))];
-      const tripDetails = await Promise.all(
-        tripIds.map((id) => getTripDetailApi(id).catch(() => null)),
-      );
-      const tripById = new Map(tripIds.map((id, i) => [id, tripDetails[i]]));
+      // Ưu tiên lấy thông tin chuyến đang có trong `trips`, phần còn lại tải theo trip_id duy nhất (kể cả chuyến đã qua)
+      const tripById = new Map(trips.map((t) => [String(t.id), t]));
+      const missingTripIds = [...new Set(bookings.map((b) => b.trip_id))]
+        .filter((id) => !tripById.has(String(id)));
+      if (missingTripIds.length > 0) {
+        const fetchedDetails = await Promise.all(
+          missingTripIds.map((id) => getTripDetailApi(id).catch(() => null)),
+        );
+        missingTripIds.forEach((id, idx) => {
+          if (fetchedDetails[idx]) tripById.set(String(id), fetchedDetails[idx]);
+        });
+      }
 
       const mapped = bookings.map((b) => {
-        const tripInfo = tripById.get(b.trip_id);
-        // /api/trips/:id trả departure_time dạng DATETIME đầy đủ
-        const departure = tripInfo?.departureTime
-          ? new Date(tripInfo.departureTime)
-          : null;
-        const hasDeparture = departure && !Number.isNaN(departure.getTime());
+        const matchedTrip = tripById.get(String(b.trip_id)) || null;
         const seats = (b.tickets || []).map((tk) => tk.seat_code);
         const firstQr = b.tickets?.[0]?.qr_code || `QR-${b.booking_code}`;
+        const normalizedTrip = normalizeBookedTrip(matchedTrip, b);
+        const originStation = normalizedTrip?.originStation;
+        const originCity = normalizedTrip?.originCity;
+        const destinationStation = normalizedTrip?.destStation;
+        const destinationCity = normalizedTrip?.destinationCity;
+        const tripLabel = normalizedTrip
+          ? `${normalizedTrip.busName} (${normalizedTrip.busTypeName})`
+          : `Chuyến xe #${b.trip_id}`;
+
         return {
           id: b.id,
           bookingCode: b.booking_code,
           tripId: b.trip_id,
-          tripName: tripInfo
-            ? `${tripInfo.originCity} → ${tripInfo.destinationCity} (${BUS_TYPE_LABELS[tripInfo.busType] || "Xe khách GreenC"})`
-            : `Chuyến xe #${b.trip_id}`,
-          plateNumber: tripInfo?.plateNumber || "Đang cập nhật",
-          origin: tripInfo
-            ? `${tripInfo.originCity} (${tripInfo.originStation})`
-            : "Bến xe đi",
-          destination: tripInfo
-            ? `${tripInfo.destinationCity} (${tripInfo.destStation})`
-            : "Bến xe đến",
-          departureTime: hasDeparture
-            ? departure.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
-            : "--:--",
-          departureDate: hasDeparture
-            ? departure.toLocaleDateString("vi-VN")
-            : new Date(b.created_at).toLocaleDateString("vi-VN"),
+          tripName: tripLabel,
+          plateNumber: normalizedTrip?.plateNumber || "Đang cập nhật",
+          origin: [originCity, originStation].filter(Boolean).join(" (") +
+            (originCity && originStation ? ")" : "") || "Bến xe đi",
+          destination: [destinationCity, destinationStation].filter(Boolean).join(" (") +
+            (destinationCity && destinationStation ? ")" : "") || "Bến xe đến",
+          departureTime: normalizedTrip?.departureTime || "--:--",
+          arrivalTime: normalizedTrip?.arrivalTime || "--:--",
+          departureFull: normalizedTrip?.departureFull || null,
+          arrivalFull: normalizedTrip?.arrivalFull || null,
+          departureDate: normalizedTrip?.departureDate ||
+            formatTripDate(b.created_at),
+          arrivalDate: normalizedTrip?.arrivalDate || "",
+          originStationName: originStation || "",
+          originCity: originCity || "",
+          destinationStationName: destinationStation || "",
+          destinationCity: destinationCity || "",
           seats,
           ticketsDetail: b.tickets || [],
           totalPrice: Number(b.total_amount || 0),
@@ -164,7 +261,7 @@ export default function App() {
                 : "Đã thanh toán",
           refundableUntil: b.refundable_until || null,
           pointsAwarded: Boolean(b.points_awarded),
-          pickupPoint: tripInfo?.originStation || "Tại bến xe",
+          pickupPoint: originStation || "Tại bến xe",
           qrCodeData: firstQr,
           customerEmail: b.customer_email,
           customerName: b.customer_name,
@@ -303,7 +400,8 @@ export default function App() {
   const formatReviews = (data) =>
     (data?.reviews || []).map((r) => ({
       id: r.id,
-      userName: r.customer_name || r.user_name || "Hành khách GreenC",
+      userName:
+        r.customer_name || r.customerName || r.user_name || "Hành khách GreenC",
       rating: r.rating,
       date: new Date(r.created_at).toLocaleDateString("vi-VN"),
       comment: r.comment,
@@ -519,9 +617,7 @@ export default function App() {
                         <option value="TIME_ASC">
                           Giờ: Khởi hành sớm nhất
                         </option>
-                        <option value="RATING_DESC">
-                          Đánh giá: Cao nhất
-                        </option>
+                        <option value="RATING_DESC">Đánh giá: Cao nhất</option>
                       </select>
                     </div>
                   </div>
@@ -811,15 +907,18 @@ export default function App() {
               busTypeName: "Vé đã đặt",
               plateNumber: ticket.plateNumber,
               departureTime: ticket.departureTime,
-              arrivalTime: "Dự kiến",
-              originStation: ticket.origin,
-              originCity: "",
-              destStation: ticket.destination,
-              destinationCity: "",
+              arrivalTime: ticket.arrivalTime || "--:--",
+              departureDate: ticket.departureDate || "",
+              arrivalDate: ticket.arrivalDate || "",
+              originStation: ticket.originStationName || ticket.origin,
+              originCity: ticket.originCity || "",
+              destStation: ticket.destinationStationName || ticket.destination,
+              destinationCity: ticket.destinationCity || "",
             },
             selectedSeats: ticket.seats,
             totalPrice: ticket.totalPrice,
             paymentMethod: "QR_VNPAY",
+            tickets: ticket.ticketsDetail || [],
           });
         }}
       />

@@ -32,16 +32,17 @@ async function dispatchEmailNotification({
   });
 
   // 3. Cập nhật trạng thái SENT và preview_url
+  const deliveryStatus = mailResult.mode === 'SIMULATED_LOCAL' ? 'FAILED' : 'SENT';
   await pool.execute(
     `UPDATE notifications
-     SET status = 'SENT', preview_url = ?, sent_at = NOW()
+     SET status = ?, preview_url = ?, sent_at = CASE WHEN ? = 'SENT' THEN NOW() ELSE NULL END
      WHERE id = ?`,
-    [mailResult.previewUrl || null, notificationId]
+    [deliveryStatus, mailResult.previewUrl || null, deliveryStatus, notificationId]
   );
 
   return {
     notification_id: notificationId,
-    status: 'SENT',
+    status: deliveryStatus,
     mode: mailResult.mode,
     message_id: mailResult.messageId,
     preview_url: mailResult.previewUrl
@@ -62,6 +63,13 @@ const sendBookingConfirmation = async (req, res) => {
     total_amount = 0,
     tickets
   } = req.body;
+
+  if (req.user?.id && user_id && Number(user_id) !== Number(req.user.id)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Không được gửi vé thay cho tài khoản khác!'
+    });
+  }
 
   if (!booking_code || !customer_name || !customer_email || !Array.isArray(tickets) || tickets.length === 0) {
     return res.status(400).json({

@@ -132,6 +132,10 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
       setErrorMessage("Vui lòng điền đầy đủ họ tên, số điện thoại và email!");
       return;
     }
+    if (!/^0\d{9}$/.test(phone.trim())) {
+      setErrorMessage("Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0912345678).");
+      return;
+    }
 
     setIsProcessing(true);
     try {
@@ -349,10 +353,15 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
                   <label className="block text-xs font-semibold text-slate-600 mb-1">Số điện thoại nhận vé *</label>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
                     required
+                    pattern="0[0-9]{9}"
+                    maxLength={10}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="VD: 0903123456"
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    title="Nhập đúng 10 chữ số, bắt đầu bằng 0. Ví dụ: 0912345678"
+                    placeholder="VD: 0912345678"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 outline-none text-sm font-medium"
                   />
                 </div>
@@ -386,7 +395,8 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
 
             {/* Mã giảm giá */}
             <div>
-              <h4 className="font-bold text-sm text-slate-800 uppercase tracking-wider mb-2">
+              <h4 className="mb-2 flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-slate-800">
+                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700"><Tag className="h-3.5 w-3.5" /></span>
                 2. Mã khuyến mãi (Tùy chọn)
               </h4>
               <div className="flex gap-2">
@@ -403,11 +413,33 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
                 <button
                   type="button"
                   onClick={handleApplyVoucher}
-                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs transition-all"
+                  disabled={!voucherCode.trim() || Boolean(appliedVoucher)}
+                  title={appliedVoucher ? "Mỗi đơn chỉ được áp dụng một voucher. Hãy bỏ voucher hiện tại trước." : "Áp dụng một mã giảm giá"}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed"
                 >
                   Áp dụng
                 </button>
               </div>
+              {appliedVoucher && (
+                <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <Tag className="h-4 w-4 shrink-0 text-emerald-700" />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-extrabold text-emerald-800">{appliedVoucher.code} · Đang áp dụng</p>
+                      <p className="text-[11px] text-emerald-700">Mỗi đơn chỉ áp dụng một voucher</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setAppliedVoucher(null); setVoucherCode(''); setVoucherMsg(null); }}
+                    aria-label="Bỏ voucher đang áp dụng"
+                    title="Bỏ voucher"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-rose-600 hover:bg-rose-100"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
               {voucherMsg && (
                 <p className={`text-xs font-semibold mt-1.5 ${voucherMsg.type === 'success' ? 'text-emerald-600' : 'text-rose-600'}`}>
                   {voucherMsg.text}

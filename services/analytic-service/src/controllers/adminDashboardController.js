@@ -24,17 +24,21 @@ async function getAdminDashboard(req, res) {
 
     const [[userStats]] = await pool.query(`
       SELECT
-        COUNT(*) totalUsers,
-        SUM(CASE WHEN role_id = 3 THEN 1 ELSE 0 END) totalDrivers
+        COUNT(*) AS totalUsers,
+        SUM(CASE WHEN role_id = 3 THEN 1 ELSE 0 END) AS totalDrivers
       FROM user_db.users
       WHERE deleted_at IS NULL
     `);
 
     const [[driverStats]] = await pool.query(`
-      SELECT COUNT(*) activeDrivers
-      FROM user_db.driver_profiles
-      WHERE status = 'ACTIVE'
-    `);
+  SELECT COUNT(*) AS activeDrivers
+  FROM user_db.driver_profiles dp
+  JOIN user_db.users u ON u.id = dp.user_id
+  WHERE u.role_id = 3
+    AND u.deleted_at IS NULL
+    AND u.is_active = 1
+    AND dp.status = 'ACTIVE'
+`);
 
     const [[tripStats]] = await pool.query(`
       SELECT
@@ -90,7 +94,9 @@ async function getAdminDashboard(req, res) {
     const [users] = await pool.query(`
       SELECT r.name role, COUNT(u.id) total
       FROM user_db.roles r
-      LEFT JOIN user_db.users u ON u.role_id = r.id AND u.deleted_at IS NULL
+      LEFT JOIN user_db.users u
+        ON u.role_id = r.id
+        AND u.deleted_at IS NULL
       GROUP BY r.id, r.name
     `);
 

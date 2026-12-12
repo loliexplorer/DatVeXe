@@ -50,6 +50,7 @@ export default function AdminDispatchPanel({
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [updatingId, setUpdatingId] = useState(null);
+  const [editingAssignmentId, setEditingAssignmentId] = useState(null);
 
   // Form phân công mới
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -75,6 +76,7 @@ export default function AdminDispatchPanel({
       users.filter(
         (u) =>
           String(u.role || "").toUpperCase() === "DRIVER" &&
+          u.active !== false && Number(u.is_active ?? 1) !== 0 &&
           String(u.status || "ACTIVE").toUpperCase() !== "INACTIVE"
       ),
     [users]
@@ -106,6 +108,12 @@ export default function AdminDispatchPanel({
     fetchAssignments();
   }, [fetchAssignments]);
 
+  // Đồng bộ cập nhật trạng thái/nhật ký từ tài xế định kỳ, không cần admin tải lại thủ công.
+  useEffect(() => {
+    const timer = window.setInterval(() => { fetchAssignments(); }, 30000);
+    return () => window.clearInterval(timer);
+  }, [fetchAssignments]);
+
   // Khi chọn chuyến xe trong form -> tự điền tuyến, biển số, ngày giờ
   const handleSelectTrip = (tripIdVal) => {
     const found = trips.find((t) => String(t.id) === String(tripIdVal));
@@ -121,8 +129,11 @@ export default function AdminDispatchPanel({
       trip_id: String(found.id),
       route_name: found.route || prev.route_name,
       bus_plate:
+        (found.busPlate && found.busPlate !== "—" ? found.busPlate : "") ||
+        (found.plate && found.plate !== "—" ? found.plate : "") ||
         (found.bus && found.bus !== "—" ? found.bus : "") ||
         prev.bus_plate ||
+        buses[0]?.plate_number ||
         buses[0]?.plate ||
         "",
       shift_date: hasDate ? toLocalDateString(departDate) : prev.shift_date,
@@ -147,8 +158,8 @@ export default function AdminDispatchPanel({
 
     setSubmitting(true);
     try {
-      const resp = await fetch(`${API_GATEWAY}/api/dispatch/assignments`, {
-        method: "POST",
+      const resp = await fetch(`${API_GATEWAY}/api/dispatch/assignments${editingAssignmentId ? `/${editingAssignmentId}` : ""}`, {
+        method: editingAssignmentId ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
@@ -171,8 +182,9 @@ export default function AdminDispatchPanel({
 
       setFormMessage({
         type: "success",
-        text: data.message || "Phân công tài xế thành công!",
+        text: data.message || (editingAssignmentId ? "Cập nhật phân công thành công!" : "Phân công tài xế thành công!"),
       });
+      setEditingAssignmentId(null);
       setForm((prev) => ({ ...prev, trip_id: "", notes: "" }));
       await fetchAssignments();
     } catch (err) {
@@ -208,6 +220,27 @@ export default function AdminDispatchPanel({
     }
   };
 
+  const editAssignment = (item) => {
+    setEditingAssignmentId(item.id);
+    setForm({
+      trip_id:String(item.trip_id), driver_id:String(item.driver_id),
+      bus_plate:item.bus_plate || "", route_name:item.route_name || "",
+      shift_date:String(item.shift_date).slice(0,10),
+      departure_time:String(item.departure_time).slice(0,5), notes:item.notes || "",
+    });
+    setShowCreateForm(true);
+    setFormMessage(null);
+  };
+  const cancelAssignment = async (item) => {
+    if (!window.confirm(`Hủy phân công CA-${String(item.id).padStart(4,"0")}?`)) return;
+    try {
+      const resp=await fetch(`${API_GATEWAY}/api/dispatch/assignments/${item.id}`,{method:"DELETE",headers:{Authorization:`Bearer ${token}`}});
+      const data=await resp.json().catch(()=>({}));
+      if(!resp.ok||data.success===false) throw new Error(data.message||"Không thể hủy phân công.");
+      await fetchAssignments();
+    } catch(error) { alert(error.message); }
+  };
+
   const openLogsModal = async (assignment) => {
     setLogModalTrip(assignment);
     setJourneyLogs([]);
@@ -224,6 +257,20 @@ export default function AdminDispatchPanel({
       setLogsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!logModalTrip?.trip_id) return undefined;
+    let active = true;
+    const refreshLogs = async () => {
+      try {
+        const resp = await fetch(`${API_GATEWAY}/api/dispatch/trips/${logModalTrip.trip_id}/logs`);
+        const data = await resp.json().catch(() => ({}));
+        if (active && resp.ok) setJourneyLogs(Array.isArray(data?.data?.logs) ? data.data.logs : []);
+      } catch { /* giữ nhật ký đang hiển thị khi mạng tạm gián đoạn */ }
+    };
+    const timer = window.setInterval(refreshLogs, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [logModalTrip?.trip_id]);
 
   const summary = useMemo(() => {
     return {
@@ -479,7 +526,7 @@ export default function AdminDispatchPanel({
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowCreateForm(false)}
+              onClick={() => { setShowCreateForm(false); setEditingAssignmentId(null); }}
               className="rounded-xl border border-[#DAE5C7] bg-white px-4 py-2 text-xs font-bold text-[#601800] hover:bg-[#DAE5C7]"
             >
               Hủy
@@ -489,7 +536,7 @@ export default function AdminDispatchPanel({
               disabled={submitting}
               className="rounded-xl bg-[#B1D99A] px-5 py-2 text-xs font-bold text-[#601800] shadow-sm hover:bg-[#054241] hover:text-white disabled:opacity-50"
             >
-              {submitting ? "Đang lưu..." : "Xác nhận phân công"}
+              {submitting ? "Đang lưu..." : editingAssignmentId ? "Lưu thay đổi" : "Xác nhận phân công"}
             </button>
           </div>
         </form>
@@ -512,6 +559,7 @@ export default function AdminDispatchPanel({
                 <th className="px-4 py-3">Tuyến & Chuyến</th>
                 <th className="px-4 py-3">Biển số</th>
                 <th className="px-4 py-3">Lịch chạy</th>
+                <th className="px-4 py-3">Cập nhật từ tài xế</th>
                 <th className="px-4 py-3">Trạng thái</th>
                 <th className="px-4 py-3 text-right">Thao tác</th>
               </tr>
@@ -520,7 +568,7 @@ export default function AdminDispatchPanel({
               {loading && assignments.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="px-4 py-10 text-center text-sm text-slate-400"
                   >
                     Đang tải danh sách điều phối từ Dispatch Service...
@@ -529,7 +577,7 @@ export default function AdminDispatchPanel({
               ) : filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     className="px-4 py-10 text-center text-sm text-slate-400"
                   >
                     Chưa có ca phân công nào phù hợp.
@@ -573,6 +621,13 @@ export default function AdminDispatchPanel({
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
+                        {item.latest_log_type ? <>
+                          <p className={`text-xs font-extrabold ${item.latest_log_type === "INCIDENT" ? "text-rose-700" : "text-emerald-800"}`}>{item.latest_log_type} · {item.latest_log_checkpoint}</p>
+                          <p className="mt-0.5 max-w-[220px] truncate text-[11px] text-slate-500" title={item.latest_log_description || ""}>{item.latest_log_description || "Không có ghi chú"}</p>
+                          <p className="mt-0.5 text-[10px] text-slate-400">{item.latest_log_at ? new Date(item.latest_log_at).toLocaleString("vi-VN") : ""}</p>
+                        </> : <span className="text-xs text-slate-400">Chưa có nhật ký</span>}
+                      </td>
+                      <td className="px-4 py-3.5">
                         <span
                           className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${st.badge}`}
                         >
@@ -595,6 +650,10 @@ export default function AdminDispatchPanel({
                             <option value="COMPLETED">Hoàn thành</option>
                             <option value="CANCELLED">Hủy ca</option>
                           </select>
+                          {item.status !== "COMPLETED" && item.status !== "CANCELLED" && <>
+                          <button type="button" onClick={() => editAssignment(item)} className="rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-bold text-emerald-700">Sửa</button>
+                          <button type="button" onClick={() => cancelAssignment(item)} className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-bold text-rose-600">Hủy phân công</button>
+                          </>}
                           <button
                             type="button"
                             onClick={() => openLogsModal(item)}

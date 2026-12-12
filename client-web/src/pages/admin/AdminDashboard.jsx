@@ -12,12 +12,12 @@ import {
   TrendingUp,
   Wallet,
   CalendarDays,
+  CalendarClock,
   CircleCheck,
   Menu,
   ArrowUpRight,
   ShieldCheck,
   Star,
-  Send,
   X,
 } from "lucide-react";
 
@@ -34,7 +34,8 @@ import {
   Legend,
 } from "recharts";
 import StatusBadge from "../../components/admin/StatusBadge";
-import AdminDispatchPanel from "../../components/admin/AdminDispatchPanel";
+import AdminSchedulePanel from "../../components/admin/AdminSchedulePanel";
+import AdminOperationsPanel from "../../components/admin/AdminOperationsPanel";
 
 const initialBuses = [
   {
@@ -58,10 +59,11 @@ const navItems = [
   { id: "notifications", label: "Thông báo", icon: Bell },
   { id: "users", label: "Tài khoản", icon: Users },
   { id: "trips", label: "Chuyến xe", icon: Bus },
+  { id: "schedules", label: "Lịch chạy", icon: CalendarClock },
   { id: "bookings", label: "Đặt vé", icon: Ticket },
   { id: "payments", label: "Thanh toán", icon: CreditCard },
+  { id: "operations", label: "Tuyến, điểm & xe", icon: MapPinned },
   { id: "buses", label: "Quản lý xe", icon: MapPinned },
-  { id: "dispatch", label: "Điều phối tài xế", icon: Send },
 ];
 
 const money = (value) => `${Number(value || 0).toLocaleString("vi-VN")} đ`;
@@ -73,6 +75,14 @@ const TableWrap = ({ children }) => (
     <div className="overflow-x-auto">{children}</div>
   </div>
 );
+
+const toDateTimeLocalValue = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value).replace(" ", "T").slice(0, 16);
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+};
 
 const StatCard = ({ title, value, note }) => (
   <section className="group relative overflow-hidden rounded-2xl border border-[#DAE5C7] bg-[#F8FAFC] p-5 shadow-[0_8px_24px_rgba(39,48,43,0.04)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(39,48,43,0.08)]">
@@ -133,6 +143,9 @@ export default function AdminDashboard({
   const [usersError, setUsersError] = useState("");
   const [updatingUserId, setUpdatingUserId] = useState(null);
   const [deletingUserId, setDeletingUserId] = useState(null);
+  const [editingUser, setEditingUser] = useState(null);
+  const [savingUser, setSavingUser] = useState(false);
+  const [editUserError, setEditUserError] = useState("");
   const [showCreateDriver, setShowCreateDriver] = useState(false);
   const [creatingDriver, setCreatingDriver] = useState(false);
   const [driverFormError, setDriverFormError] = useState("");
@@ -167,6 +180,9 @@ export default function AdminDashboard({
   const [notifications, setNotifications] = useState([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState("");
+  const [expandedNotificationIds, setExpandedNotificationIds] = useState(
+    () => new Set(),
+  );
   const [notificationRefresh, setNotificationRefresh] = useState(0);
 
   // Đánh giá khách hàng từ Trip Service
@@ -200,6 +216,7 @@ export default function AdminDashboard({
   const [voucherRefresh, setVoucherRefresh] = useState(0);
   const [voucherStatusFilter, setVoucherStatusFilter] = useState("ALL");
   const [showCreateVoucher, setShowCreateVoucher] = useState(false);
+  const [editingVoucherId, setEditingVoucherId] = useState(null);
   const [creatingVoucher, setCreatingVoucher] = useState(false);
   const [voucherFormError, setVoucherFormError] = useState("");
   const [voucherForm, setVoucherForm] = useState({
@@ -212,6 +229,7 @@ export default function AdminDashboard({
     min_order_amount: "0",
     route_filter: "",
     usage_limit: "100",
+    per_user_limit: "1",
     start_date: "",
     end_date: "",
   });
@@ -338,6 +356,8 @@ export default function AdminDashboard({
             ...item,
             id: Number(item.id),
             active: Number(item.active) === 1 || item.active === true,
+            membership_tier: item.membership_tier || "BRONZE",
+            loyalty_points: Number(item.loyalty_points || 0),
           })),
         );
       } catch (error) {
@@ -407,7 +427,9 @@ export default function AdminDashboard({
             id: Number(item.id),
             route: item.route || "Chưa có thông tin tuyến",
             bus: item.bus || "—",
+            busPlate: item.bus || "",
             driver: item.driver || "Chưa phân công",
+            departureRaw: item.departure || "",
             departure: formattedDeparture,
             departureRaw: item.departure || null,
             price: Number(item.price || 0),
@@ -1041,7 +1063,7 @@ export default function AdminDashboard({
     return () => controller.abort();
   }, [active, authToken, voucherRefresh]);
 
-  const createVoucher = async (event) => {
+  const saveVoucher = async (event) => {
     event.preventDefault();
     if (!authToken) {
       setVoucherFormError("Không tìm thấy token. Vui lòng đăng nhập lại.");
@@ -1069,21 +1091,29 @@ export default function AdminDashboard({
             : Number(voucherForm.max_discount_amount),
         min_order_amount: Number(voucherForm.min_order_amount || 0),
         usage_limit: Number(voucherForm.usage_limit),
+        per_user_limit: Number(voucherForm.per_user_limit),
         start_date: voucherForm.start_date.replace("T", " ") + ":00",
         end_date: voucherForm.end_date.replace("T", " ") + ":00",
       };
-      const response = await fetch(`${API_GATEWAY}/api/vouchers`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          "Content-Type": "application/json",
+      const isEditing = editingVoucherId !== null;
+      const response = await fetch(
+        isEditing
+          ? `${API_GATEWAY}/api/vouchers/${editingVoucherId}`
+          : `${API_GATEWAY}/api/vouchers`,
+        {
+          method: isEditing ? "PATCH" : "POST",
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(payload),
         },
-        body: JSON.stringify(payload),
-      });
+      );
       const result = await response.json();
       if (!response.ok || result.success !== true)
         throw new Error(result.message || "Không thể tạo voucher.");
       setShowCreateVoucher(false);
+      setEditingVoucherId(null);
       setVoucherForm({
         code: "",
         title: "",
@@ -1094,18 +1124,41 @@ export default function AdminDashboard({
         min_order_amount: "0",
         route_filter: "",
         usage_limit: "100",
+        per_user_limit: "1",
         start_date: "",
         end_date: "",
       });
       setVoucherRouteSearch("");
       setShowVoucherRouteOptions(false);
-      setNotice(result.message || "Tạo voucher thành công.");
+      setNotice(result.message || (isEditing ? "Cập nhật voucher thành công." : "Tạo voucher thành công."));
       setVoucherRefresh((v) => v + 1);
     } catch (error) {
       setVoucherFormError(error.message || "Không thể kết nối đến máy chủ.");
     } finally {
       setCreatingVoucher(false);
     }
+  };
+
+  const editVoucher = (voucher) => {
+    setEditingVoucherId(voucher.id);
+    setVoucherForm({
+      code: voucher.code || "",
+      title: voucher.title || "",
+      description: voucher.description || "",
+      discount_type: voucher.discount_type || "PERCENT",
+      discount_value: String(voucher.discount_value ?? ""),
+      max_discount_amount: voucher.max_discount_amount == null ? "" : String(voucher.max_discount_amount),
+      min_order_amount: String(voucher.min_order_amount ?? 0),
+      route_filter: voucher.route_filter || "",
+      usage_limit: String(voucher.usage_limit ?? 100),
+      per_user_limit: String(voucher.per_user_limit ?? 1),
+      start_date: toDateTimeLocalValue(voucher.start_date),
+      end_date: toDateTimeLocalValue(voucher.end_date),
+    });
+    setVoucherRouteSearch(voucher.route_filter || "");
+    setVoucherFormError("");
+    setShowVoucherRouteOptions(false);
+    setShowCreateVoucher(true);
   };
 
   const deactivateVoucher = async (voucher) => {
@@ -1302,6 +1355,12 @@ export default function AdminDashboard({
       setDriverFormError("Không tìm thấy token. Vui lòng đăng nhập lại.");
       return;
     }
+    if (!/^0\d{9}$/.test(String(driverForm.phone || "").trim())) {
+      setDriverFormError(
+        "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0912345678).",
+      );
+      return;
+    }
     try {
       setCreatingDriver(true);
       setDriverFormError("");
@@ -1344,6 +1403,23 @@ export default function AdminDashboard({
     } finally {
       setCreatingDriver(false);
     }
+  };
+
+  const saveEditedUser = async (event) => {
+    event.preventDefault();
+    if (!editingUser || !authToken) return;
+    setSavingUser(true); setEditUserError("");
+    try {
+      const response = await fetch(`${API_GATEWAY}/api/users/admin/users/${editingUser.id}`, {
+        method: "PUT", headers: { Authorization: `Bearer ${authToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ full_name: editingUser.full_name, email: editingUser.email, phone: editingUser.phone, membership_tier: editingUser.membership_tier, loyalty_points: Number(editingUser.loyalty_points) }),
+      });
+      const data = await response.json();
+      if (!response.ok || data.success === false) throw new Error(data.message || "Không thể cập nhật tài khoản.");
+      setUsers(items => items.map(u => u.id === editingUser.id ? { ...u, name: editingUser.full_name.trim(), email: editingUser.email.trim(), phone: editingUser.phone.trim(), membership_tier: data.data?.membership_tier || editingUser.membership_tier, loyalty_points: Number(data.data?.loyalty_points ?? editingUser.loyalty_points) } : u));
+      setEditingUser(null); setNotice("Đã cập nhật thông tin và hạng hội viên.");
+    } catch (error) { setEditUserError(error.message || "Không thể cập nhật tài khoản."); }
+    finally { setSavingUser(false); }
   };
 
   // Khóa / mở khóa tài khoản bằng API Backend
@@ -2219,6 +2295,7 @@ export default function AdminDashboard({
                         "Tài khoản",
                         "Liên hệ",
                         "Vai trò",
+                        "Hội viên",
                         "Trạng thái",
                         "Thao tác",
                       ].map((h) => (
@@ -2233,7 +2310,7 @@ export default function AdminDashboard({
                     {usersLoading ? (
                       <tr>
                         <td
-                          colSpan="5"
+                          colSpan="6"
                           className="px-5 py-10 text-center text-slate-400"
                         >
                           Đang tải danh sách tài khoản...
@@ -2242,7 +2319,7 @@ export default function AdminDashboard({
                     ) : usersError ? (
                       <tr>
                         <td
-                          colSpan="5"
+                          colSpan="6"
                           className="px-5 py-10 text-center text-rose-500"
                         >
                           {usersError}
@@ -2251,7 +2328,7 @@ export default function AdminDashboard({
                     ) : filteredUsers.length === 0 ? (
                       <tr>
                         <td
-                          colSpan="5"
+                          colSpan="6"
                           className="px-5 py-10 text-center text-slate-400"
                         >
                           Không tìm thấy tài khoản phù hợp.
@@ -2276,13 +2353,14 @@ export default function AdminDashboard({
                           </td>
 
                           <td className="px-5 py-4">
-                            <StatusBadge
-                              value={u.active ? "ACTIVE" : "INACTIVE"}
-                            />
+                            <div className="font-bold text-slate-700">{({ BRONZE: "Đồng", SILVER: "Bạc", GOLD: "Vàng" })[u.membership_tier] || u.membership_tier || "—"}</div>
+                            <div className="text-xs text-slate-500">{Number(u.loyalty_points || 0).toLocaleString("vi-VN")} điểm</div>
                           </td>
+                          <td className="px-5 py-4"><StatusBadge value={u.active ? "ACTIVE" : "INACTIVE"} /></td>
 
                           <td className="px-5 py-4">
                             <div className="flex flex-wrap gap-2">
+                              <button type="button" onClick={() => { setEditUserError(""); setEditingUser({ id:u.id, full_name:u.name||"", email:u.email||"", phone:u.phone||"", membership_tier:u.membership_tier||"BRONZE", loyalty_points:Number(u.loyalty_points||0) }); }} className="rounded-lg border border-emerald-200 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:bg-emerald-50">Sửa</button>
                               <button
                                 type="button"
                                 disabled={
@@ -2432,10 +2510,22 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                                 required
                                 type={type}
                                 value={driverForm[key]}
+                                inputMode={
+                                  key === "phone" ? "numeric" : undefined
+                                }
+                                maxLength={key === "phone" ? 10 : undefined}
+                                pattern={
+                                  key === "phone" ? "0[0-9]{9}" : undefined
+                                }
                                 onChange={(e) =>
                                   setDriverForm((f) => ({
                                     ...f,
-                                    [key]: e.target.value,
+                                    [key]:
+                                      key === "phone"
+                                        ? e.target.value
+                                            .replace(/\D/g, "")
+                                            .slice(0, 10)
+                                        : e.target.value,
                                   }))
                                 }
                                 placeholder={placeholder}
@@ -2494,6 +2584,23 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                 </div>
               )}
             </>
+          )}
+
+          {editingUser && active === "users" && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4">
+              <form onSubmit={saveEditedUser} className="w-full max-w-xl space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+                <div className="flex items-center justify-between"><div><h3 className="text-lg font-black text-slate-900">Chỉnh sửa tài khoản</h3><p className="text-sm text-slate-500">Cập nhật thông tin cá nhân và quyền lợi hội viên.</p></div><button type="button" onClick={()=>setEditingUser(null)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
+                {editUserError && <div className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{editUserError}</div>}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-sm font-semibold text-slate-600">Họ và tên<input required value={editingUser.full_name} onChange={e=>setEditingUser({...editingUser,full_name:e.target.value})} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal text-slate-900"/></label>
+                  <label className="text-sm font-semibold text-slate-600">Email<input required type="email" value={editingUser.email} onChange={e=>setEditingUser({...editingUser,email:e.target.value})} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal text-slate-900"/></label>
+                  <label className="text-sm font-semibold text-slate-600">Số điện thoại<input required value={editingUser.phone} onChange={e=>setEditingUser({...editingUser,phone:e.target.value})} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal text-slate-900"/></label>
+                  <label className="text-sm font-semibold text-slate-600">Hạng hội viên<select value={editingUser.membership_tier} onChange={e=>setEditingUser({...editingUser,membership_tier:e.target.value})} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal text-slate-900"><option value="BRONZE">Đồng (BRONZE)</option><option value="SILVER">Bạc (SILVER)</option><option value="GOLD">Vàng (GOLD)</option></select></label>
+                  <label className="text-sm font-semibold text-slate-600 sm:col-span-2">Điểm tích lũy<input required type="number" min="0" step="1" value={editingUser.loyalty_points} onChange={e=>setEditingUser({...editingUser,loyalty_points:e.target.value})} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 font-normal text-slate-900"/></label>
+                </div>
+                <div className="flex justify-end gap-2 pt-2"><button type="button" onClick={()=>setEditingUser(null)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-600">Hủy</button><button disabled={savingUser} className="rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{savingUser?"Đang lưu...":"Lưu thay đổi"}</button></div>
+              </form>
+            </div>
           )}
 
           {/* QUẢN LÝ CHUYẾN XE */}
@@ -2918,9 +3025,43 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                               <p className="font-semibold text-slate-800">
                                 {item.subject || "—"}
                               </p>
-                              <p className="mt-1 line-clamp-2 text-xs text-slate-500">
-                                {item.content || ""}
-                              </p>
+                              {(() => {
+                                const content = item.content || "";
+                                const isLong =
+                                  content.length > 80 ||
+                                  content.split("\n").length > 2;
+                                const isExpanded = expandedNotificationIds.has(
+                                  item.id,
+                                );
+                                return (
+                                  <>
+                                    <p
+                                      className={`mt-1 text-xs text-slate-500 break-words ${isExpanded ? "whitespace-pre-wrap" : "line-clamp-2"}`}
+                                    >
+                                      {content}
+                                    </p>
+                                    {isLong && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setExpandedNotificationIds(
+                                            (current) => {
+                                              const next = new Set(current);
+                                              if (next.has(item.id))
+                                                next.delete(item.id);
+                                              else next.add(item.id);
+                                              return next;
+                                            },
+                                          )
+                                        }
+                                        className="mt-1 text-xs font-bold text-emerald-700 hover:text-emerald-900 hover:underline"
+                                      >
+                                        {isExpanded ? "Thu gọn" : "Xem thêm"}
+                                      </button>
+                                    )}
+                                  </>
+                                );
+                              })()}
                               {item.error_message && (
                                 <p className="mt-1 text-xs text-rose-600">
                                   {item.error_message}
@@ -3491,16 +3632,11 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
             </section>
           )}
 
-          {/* ĐIỀU PHỐI & PHÂN CÔNG TÀI XẾ (DISPATCH SERVICE) */}
-          {active === "dispatch" && (
-            <AdminDispatchPanel
-              token={token}
-              trips={trips}
-              users={users}
-              buses={buses}
-              searchQuery={search}
-            />
-          )}
+          {/* QUẢN LÝ TUYẾN, ĐIỂM DỪNG, XE VÀ CHUYẾN */}
+          {active === "operations" && <AdminOperationsPanel token={authToken} />}
+
+          {/* QUẢN LÝ LỊCH CHẠY ĐỊNH KỲ */}
+          {active === "schedules" && <AdminSchedulePanel token={authToken} trips={trips} users={users} buses={buses} searchQuery={search} />}
 
           {/* QUẢN LÝ VOUCHER */}
           {active === "vouchers" && (
@@ -3553,8 +3689,15 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                   </button>
                   <button
                     onClick={() => {
+                      setEditingVoucherId(null);
+                      setVoucherForm({
+                        code: "", title: "", description: "", discount_type: "PERCENT",
+                        discount_value: "10", max_discount_amount: "", min_order_amount: "0",
+                        route_filter: "", usage_limit: "100", per_user_limit: "1",
+                        start_date: "", end_date: "",
+                      });
                       setVoucherFormError("");
-                      setVoucherRouteSearch(voucherForm.route_filter || "");
+                      setVoucherRouteSearch("");
                       setShowVoucherRouteOptions(false);
                       setShowCreateVoucher(true);
                     }}
@@ -3725,21 +3868,24 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                                 </span>
                               </td>
                               <td className="px-4 py-4">
-                                {v.is_active ? (
+                                <div className="flex flex-col items-start gap-2">
                                   <button
-                                    disabled={deactivatingVoucherId === v.id}
-                                    onClick={() => deactivateVoucher(v)}
-                                    className="text-xs font-bold text-rose-600 disabled:opacity-50"
+                                    type="button"
+                                    onClick={() => editVoucher(v)}
+                                    className="text-xs font-bold text-emerald-700 hover:underline"
                                   >
-                                    {deactivatingVoucherId === v.id
-                                      ? "Đang xử lý…"
-                                      : "Vô hiệu hóa"}
+                                    Sửa
                                   </button>
-                                ) : (
-                                  <span className="text-xs text-slate-400">
-                                    —
-                                  </span>
-                                )}
+                                  {v.is_active && (
+                                    <button
+                                      disabled={deactivatingVoucherId === v.id}
+                                      onClick={() => deactivateVoucher(v)}
+                                      className="text-xs font-bold text-rose-600 disabled:opacity-50"
+                                    >
+                                      {deactivatingVoucherId === v.id ? "Đang xử lý…" : "Vô hiệu hóa"}
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           );
@@ -3752,10 +3898,11 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
                   <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
                     <div className="mb-5 flex items-center justify-between">
-                      <h3 className="text-lg font-black">Tạo voucher mới</h3>
+                      <h3 className="text-lg font-black">{editingVoucherId !== null ? "Chỉnh sửa voucher" : "Tạo voucher mới"}</h3>
                       <button
                         onClick={() => {
                           setShowCreateVoucher(false);
+                          setEditingVoucherId(null);
                           setShowVoucherRouteOptions(false);
                         }}
                       >
@@ -3763,7 +3910,7 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                       </button>
                     </div>
                     <form
-                      onSubmit={createVoucher}
+                      onSubmit={saveVoucher}
                       className="grid gap-4 sm:grid-cols-2"
                     >
                       {[
@@ -3897,7 +4044,12 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                         ["Giá trị giảm", "discount_value", 1],
                         ["Giảm tối đa (đ)", "max_discount_amount", 0],
                         ["Đơn tối thiểu (đ)", "min_order_amount", 0],
-                        ["Giới hạn lượt dùng", "usage_limit", 1],
+                        ["Giới hạn lượt dùng toàn hệ thống", "usage_limit", 1],
+                        [
+                          "Số lần tối đa mỗi khách (0 = không giới hạn)",
+                          "per_user_limit",
+                          0,
+                        ],
                       ].map(([label, key, min]) => (
                         <label
                           key={key}
@@ -3961,6 +4113,7 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                           type="button"
                           onClick={() => {
                             setShowCreateVoucher(false);
+                            setEditingVoucherId(null);
                             setShowVoucherRouteOptions(false);
                           }}
                           className="rounded-xl border px-4 py-2.5 text-sm font-bold"
@@ -3971,7 +4124,7 @@ Mật khẩu tạm: ${createdDriverCredentials.temporary_password}`)
                           disabled={creatingVoucher}
                           className="rounded-xl bg-[#B1D99A] px-4 py-2.5 text-sm font-bold text-[#601800] hover:bg-[#054241] hover:text-white disabled:opacity-50"
                         >
-                          {creatingVoucher ? "Đang tạo…" : "Tạo voucher"}
+                          {creatingVoucher ? "Đang lưu…" : editingVoucherId !== null ? "Lưu thay đổi" : "Tạo voucher"}
                         </button>
                       </div>
                     </form>

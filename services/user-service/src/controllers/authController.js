@@ -8,7 +8,7 @@ function generateToken(user) {
     {
       id: user.id,
       email: user.email,
-      fullName: user.full_name,
+      fullName: user.full_name || user.fullName || "",
       role: user.role_name || user.role,
       membershipTier: user.membership_tier,
     },
@@ -27,6 +27,13 @@ async function register(req, res) {
         success: false,
         message:
           "Vui lòng điền đầy đủ: Họ tên, Email, Số điện thoại và Mật khẩu!",
+      });
+    }
+
+    if (!/^0\d{9}$/.test(String(phone).trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Số điện thoại phải gồm đúng 10 chữ số và bắt đầu bằng số 0 (VD: 0912345678).",
       });
     }
 

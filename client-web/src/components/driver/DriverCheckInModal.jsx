@@ -1,6 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { X, ScanLine, CheckCircle, ShieldAlert, Bus, User, MapPin } from 'lucide-react';
+import { Html5QrcodeScanner } from 'html5-qrcode';
 import { checkInTicketApi, getDriverScheduleApi } from '../../services/busApi';
+
+function TicketQrCamera({ onDetected }) {
+  const elementId = `greenc-qr-reader-${useId().replace(/:/g, '')}`;
+  const onDetectedRef = useRef(onDetected);
+  useEffect(() => { onDetectedRef.current = onDetected; }, [onDetected]);
+
+  useEffect(() => {
+    const scanner = new Html5QrcodeScanner(
+      elementId,
+      { fps: 10, qrbox: { width: 220, height: 220 }, aspectRatio: 1 },
+      false
+    );
+    scanner.render((decodedText) => onDetectedRef.current(decodedText), () => {});
+    return () => { scanner.clear().catch(() => {}); };
+  }, [elementId]);
+
+  return <div id={elementId} className="w-full max-w-sm mx-auto" />;
+}
 
 export default function DriverCheckInModal({ isOpen, onClose }) {
   const [schedule, setSchedule] = useState(null);
@@ -8,6 +27,7 @@ export default function DriverCheckInModal({ isOpen, onClose }) {
   const [inputQr, setInputQr] = useState('');
   const [scanMessage, setScanMessage] = useState(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [showCamera, setShowCamera] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -92,7 +112,7 @@ export default function DriverCheckInModal({ isOpen, onClose }) {
               type="text"
               value={inputQr}
               onChange={(e) => setInputQr(e.target.value)}
-              placeholder="VD: Nhập A01 hoặc dán mã QR-TRIP1..."
+              placeholder="Nhập mã GC-BK...-A01-XXXXXX từ vé"
               className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 focus:border-brand-500 focus:ring-2 focus:ring-brand-200 outline-none text-sm font-semibold"
             />
             <button
@@ -104,24 +124,11 @@ export default function DriverCheckInModal({ isOpen, onClose }) {
               <ScanLine className="w-4 h-4" /> {isScanning ? 'Đang soát...' : 'Soát vé'}
             </button>
           </div>
+          <button type="button" onClick={() => setShowCamera(v => !v)} className="mt-3 px-3 py-2 rounded-lg border border-brand-200 bg-white text-brand-800 text-xs font-bold hover:bg-brand-50">
+            {showCamera ? 'Đóng camera' : 'Mở camera để quét QR'}
+          </button>
+          {showCamera && <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3"><TicketQrCamera onDetected={(decoded) => { setShowCamera(false); handleScan(decoded); }} /></div>}
 
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-            <span>Mã vé mẫu trong DB:</span>
-            <button
-              type="button"
-              onClick={() => handleScan('QR-TRIP1-SEAT-A01-SEC99182')}
-              className="px-2 py-0.5 rounded bg-white border border-slate-300 hover:border-brand-500 font-mono text-slate-700"
-            >
-              QR-TRIP1-SEAT-A01-SEC99182
-            </button>
-            <button
-              type="button"
-              onClick={() => handleScan('QR-TRIP1-SEAT-A02-SEC99183')}
-              className="px-2 py-0.5 rounded bg-white border border-slate-300 hover:border-brand-500 font-mono text-slate-700"
-            >
-              QR-TRIP1-SEAT-A02-SEC99183
-            </button>
-          </div>
 
           {/* Thông báo quét */}
           {scanMessage && (

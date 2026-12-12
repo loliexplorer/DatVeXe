@@ -63,7 +63,7 @@ const swaggerOptions = {
           type: 'object',
           required: ['qr_code'],
           properties: {
-            qr_code: { type: 'string', example: 'QR-TRIP1-SEAT-A01-SEC99182' },
+            qr_code: { type: 'string', example: 'GC-BK20261202-3259-T0007-A10-ABC123' },
             trip_id: { type: 'integer', example: 1, description: 'Chuyến tài xế đang soát; vé thuộc chuyến khác sẽ bị từ chối' }
           }
         }

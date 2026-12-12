@@ -57,6 +57,19 @@ async function ensureUserSchema() {
       await pool.query('ALTER TABLE users ADD COLUMN deleted_at DATETIME NULL DEFAULT NULL AFTER is_active');
       console.log('🛠️ [user-service] Auto-migrated: added users.deleted_at');
     }
+
+    const [lhCols] = await pool.query(
+      `SELECT COLUMN_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'loyalty_history' AND COLUMN_NAME = 'action_type'`,
+      [dbName]
+    );
+    const colType = String(lhCols[0]?.COLUMN_TYPE || '');
+    if (colType && !colType.includes('ADMIN_ADJUSTMENT')) {
+      await pool.query(
+        "ALTER TABLE loyalty_history MODIFY COLUMN action_type ENUM('WELCOME_BONUS', 'TRIP_REWARD', 'REDEEM_DISCOUNT', 'TIER_UPGRADE', 'ADMIN_ADJUSTMENT') NOT NULL"
+      );
+      console.log('🛠️ [user-service] Auto-migrated: added ADMIN_ADJUSTMENT to loyalty_history.action_type');
+    }
   } catch (err) {
     console.error('⚠️ [user-service] Auto-migrate warning:', err.message);
   }

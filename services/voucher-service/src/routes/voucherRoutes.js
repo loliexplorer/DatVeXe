@@ -48,7 +48,7 @@ router.get('/', voucherController.getAvailableVouchers);
  *       400:
  *         description: "Mã không đủ điều kiện áp dụng hoặc hết hạn"
  */
-router.post('/validate', voucherController.validateVoucher);
+router.post('/validate', optionalAuthMiddleware, voucherController.validateVoucher);
 
 /**
  * @swagger
@@ -113,6 +113,7 @@ router.post('/redeem-points', authMiddleware, voucherController.redeemPointsToVo
  *         description: "Chỉ Admin mới có quyền tạo"
  */
 router.post('/', authMiddleware, roleMiddleware('ADMIN'), voucherController.createVoucher);
+router.patch('/:id', authMiddleware, roleMiddleware('ADMIN'), voucherController.updateVoucher);
 
 /**
  * @swagger
