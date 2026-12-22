@@ -76,6 +76,13 @@ const formatTripDate = (value) => {
     : date.toLocaleDateString("vi-VN");
 };
 
+// Đơn đã hủy: chỉ báo hoàn tiền khi payment-service đã hoàn thật
+const cancelledStatusText = (paymentStatus) => {
+  if (paymentStatus === "REFUNDED") return "Đã hủy & Hoàn tiền";
+  if (paymentStatus === "SUCCESS") return "Đã hủy - Chưa hoàn tiền";
+  return "Đã hủy";
+};
+
 const normalizeBookedTrip = (trip, booking) => {
   if (!trip) return null;
 
@@ -255,7 +262,7 @@ export default function App() {
           status: b.status,
           statusText:
             b.status === "CANCELLED"
-              ? "Đã hủy & Hoàn tiền"
+              ? cancelledStatusText(b.payment_status)
               : b.status === "PENDING"
                 ? "Chờ thanh toán"
                 : "Đã thanh toán",

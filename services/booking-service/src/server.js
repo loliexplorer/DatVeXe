@@ -235,15 +235,48 @@ async function settleExpiredRefundPoints() {
   }
 }
 
+// Đơn đã thanh toán nhưng vẫn PENDING (booking-service tắt đúng lúc payment-service gọi xác nhận) -> tự xác nhận
+async function confirmPaidPendingBookings() {
+  const [paidBookings] = await pool.query(
+    `SELECT b.id, b.booking_code
+     FROM bookings b
+     WHERE b.status = 'PENDING'
+       AND EXISTS (
+         SELECT 1 FROM payment_db.payments p
+         WHERE p.booking_id = b.id AND p.booking_code = b.booking_code AND p.status = 'SUCCESS'
+       )
+     LIMIT 50`
+  );
+  const refundWindowMinutes = Number(process.env.REFUND_WINDOW_MINUTES) || 15;
+  for (const b of paidBookings) {
+    const [result] = await pool.execute(
+      `UPDATE bookings
+       SET status = 'CONFIRMED', refundable_until = COALESCE(refundable_until, ?), updated_at = NOW()
+       WHERE id = ? AND status = 'PENDING'`,
+      [new Date(Date.now() + refundWindowMinutes * 60 * 1000), b.id]
+    );
+    if (result.affectedRows > 0) {
+      console.log(`✅ [booking-service] Confirmed paid booking ${b.booking_code} that was still PENDING`);
+    }
+  }
+}
+
 // Worker tự hủy các đơn PENDING quá hạn (thanh toán thất bại / bỏ dở) để giải phóng ghế
 async function expireStalePendingBookings() {
   const expireMinutes = Number(process.env.PENDING_EXPIRE_MINUTES) || 15;
   try {
+    // Phải chạy trước: nếu bước này lỗi thì bỏ qua lượt hủy, tránh hủy nhầm đơn đã trả tiền
+    await confirmPaidPendingBookings();
+
     const [staleBookings] = await pool.query(
-      `SELECT id, booking_code
-       FROM bookings
-       WHERE status = 'PENDING'
-         AND created_at < (NOW() - INTERVAL ? MINUTE)
+      `SELECT b.id, b.booking_code
+       FROM bookings b
+       WHERE b.status = 'PENDING'
+         AND b.created_at < (NOW() - INTERVAL ? MINUTE)
+         AND NOT EXISTS (
+           SELECT 1 FROM payment_db.payments p
+           WHERE p.booking_id = b.id AND p.booking_code = b.booking_code AND p.status = 'SUCCESS'
+         )
        LIMIT 50`,
       [expireMinutes]
     );

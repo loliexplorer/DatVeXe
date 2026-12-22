@@ -128,6 +128,25 @@ const initiatePayment = async (req, res) => {
   }
 };
 
+// Gọi nội bộ sang booking-service chuyển đơn PENDING -> CONFIRMED (gọi lại nhiều lần vẫn an toàn)
+const confirmBookingForPayment = async (bookingId) => {
+  if (!bookingId) return false;
+  const bookingServiceUrl = process.env.BOOKING_SERVICE_URL || 'http://localhost:5003';
+  try {
+    const confirmResp = await fetch(`${bookingServiceUrl}/api/bookings/${bookingId}/confirm`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@'
+      }
+    });
+    return confirmResp.ok;
+  } catch (err) {
+    console.warn(`⚠️ [payment-service] Could not auto-confirm booking #${bookingId}:`, err.message);
+    return false;
+  }
+};
+
 // 2. Webhook / Callback nhận kết quả thanh toán từ Ngân hàng / Cổng VNPAY / MoMo
 const handleWebhook = async (req, res) => {
   const { payment_id, transaction_id, gateway_status, bank_code, amount_paid } = req.body;
@@ -164,9 +183,12 @@ const handleWebhook = async (req, res) => {
     const currentPayment = payments[0];
     if (currentPayment.status === 'SUCCESS') {
       await connection.rollback();
+      // Lần trước có thể booking-service đang tắt nên đơn vẫn PENDING -> xác nhận lại
+      const alreadyPaidConfirmed = await confirmBookingForPayment(currentPayment.booking_id);
       return res.status(200).json({
         success: true,
         message: 'Giao dịch này đã được xác nhận thanh toán thành công trước đó.',
+        booking_confirmed: alreadyPaidConfirmed,
         data: currentPayment
       });
     }
@@ -197,22 +219,9 @@ const handleWebhook = async (req, res) => {
     await connection.commit();
 
     // Nếu thanh toán thành công -> tự động gọi nội bộ sang booking-service chuyển đơn PENDING -> CONFIRMED
-    let bookingConfirmed = false;
-    if (newStatus === 'SUCCESS' && currentPayment.booking_id) {
-      const bookingServiceUrl = process.env.BOOKING_SERVICE_URL || 'http://localhost:5003';
-      try {
-        const confirmResp = await fetch(`${bookingServiceUrl}/api/bookings/${currentPayment.booking_id}/confirm`, {
-          method: 'PATCH',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-internal-key': process.env.INTERNAL_SERVICE_KEY || 'EcoBusInternalServiceSecret2026!@'
-          }
-        });
-        bookingConfirmed = confirmResp.ok;
-      } catch (err) {
-        console.warn(`⚠️ [payment-service] Could not auto-confirm booking #${currentPayment.booking_id}:`, err.message);
-      }
-    }
+    const bookingConfirmed = newStatus === 'SUCCESS'
+      ? await confirmBookingForPayment(currentPayment.booking_id)
+      : false;
 
     const [updated] = await pool.execute('SELECT * FROM payments WHERE id = ?', [payment_id]);
     return res.status(200).json({

@@ -509,13 +509,51 @@ async function updateTrip(req, res) {
   }
 }
 
+// Đổi trạng thái chuyến và đồng bộ ca của tài xế trong cùng transaction:
+// hủy chuyến -> hủy ca; khôi phục chuyến về SCHEDULED -> mở lại ca của tài xế đang được gán.
+// Trả về false nếu không tìm thấy chuyến.
+async function setTripStatusWithAssignment(tripId, status) {
+  let connection;
+  try {
+    connection = await pool.getConnection();
+    await connection.beginTransaction();
+    const [rows] = await connection.query('SELECT status FROM trips WHERE id = ? FOR UPDATE', [tripId]);
+    if (!rows.length) {
+      await connection.rollback();
+      return false;
+    }
+    await connection.query('UPDATE trips SET status = ? WHERE id = ?', [status, tripId]);
+    if (status === 'CANCELLED') {
+      await connection.query(
+        "UPDATE dispatch_db.driver_assignments SET status = 'CANCELLED' WHERE trip_id = ? AND status NOT IN ('COMPLETED','CANCELLED')",
+        [tripId]
+      );
+    } else if (status === 'SCHEDULED' && rows[0].status === 'CANCELLED') {
+      await connection.query(
+        `UPDATE dispatch_db.driver_assignments da
+         JOIN trips t ON t.id = da.trip_id AND t.driver_id = da.driver_id
+         SET da.status = 'ASSIGNED'
+         WHERE da.trip_id = ? AND da.status = 'CANCELLED'`,
+        [tripId]
+      );
+    }
+    await connection.commit();
+    return true;
+  } catch (error) {
+    await connection?.rollback().catch(() => {});
+    throw error;
+  } finally {
+    connection?.release();
+  }
+}
+
 // 7. [DELETE] /api/admin/trips/:id - (Admin) Hủy chuyến xe
 async function deleteTrip(req, res) {
   try {
     const tripId = parseInt(req.params.id, 10);
 
     // Chuyển trạng thái sang CANCELLED thay vì xóa cứng để bảo lưu lịch sử
-    await pool.query("UPDATE trips SET status = 'CANCELLED' WHERE id = ?", [tripId]);
+    await setTripStatusWithAssignment(tripId, 'CANCELLED');
 
     return res.status(200).json({
       success: true,
@@ -591,8 +629,8 @@ async function adminUpdateTripStatus(req, res) {
     const allowed = ['SCHEDULED', 'DEPARTED', 'COMPLETED', 'CANCELLED'];
     if (!Number.isInteger(id) || id <= 0 || !allowed.includes(String(status).toUpperCase()))
       return res.status(400).json({ status: 'error', success: false, message: 'ID hoặc trạng thái chuyến xe không hợp lệ.' });
-    const [result] = await pool.query('UPDATE trips SET status = ? WHERE id = ?', [String(status).toUpperCase(), id]);
-    if (!result.affectedRows) return res.status(404).json({ status: 'error', success: false, message: 'Không tìm thấy chuyến xe.' });
+    const found = await setTripStatusWithAssignment(id, String(status).toUpperCase());
+    if (!found) return res.status(404).json({ status: 'error', success: false, message: 'Không tìm thấy chuyến xe.' });
     return res.json({ status: 'success', success: true, message: 'Cập nhật trạng thái chuyến xe thành công.', trip: { id, status: String(status).toUpperCase() } });
   } catch (error) { return res.status(500).json({ status: 'error', success: false, message: 'Không thể cập nhật trạng thái chuyến xe.' }); }
 }

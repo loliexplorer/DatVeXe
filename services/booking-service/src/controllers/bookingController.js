@@ -456,9 +456,13 @@ const getMyBookings = async (req, res) => {
       });
     }
 
-    // Kèm trạng thái chuyến (trip_status) để giao diện biết chuyến đã bị nhà xe hủy hay chưa
+    // Kèm trạng thái chuyến (trip_status) để giao diện biết chuyến đã bị nhà xe hủy hay chưa,
+    // và trạng thái thanh toán (payment_status) để chỉ báo "đã hoàn tiền" khi thực sự đã hoàn
     const [bookings] = await pool.query(
-      `SELECT b.*, t.status AS trip_status
+      `SELECT b.*, t.status AS trip_status,
+              (SELECT p.status FROM payment_db.payments p
+               WHERE p.booking_id = b.id AND p.booking_code = b.booking_code
+               ORDER BY p.id DESC LIMIT 1) AS payment_status
        FROM bookings b
        LEFT JOIN trip_db.trips t ON t.id = b.trip_id
        ${whereClause} 

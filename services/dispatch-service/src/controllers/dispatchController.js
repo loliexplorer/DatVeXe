@@ -335,6 +335,20 @@ const updateAssignmentStatus = async (req, res) => {
       });
     }
 
+    // Tài xế không được chạy ca của chuyến đã bị hủy (Admin vẫn có thể khôi phục từ bảng điều phối)
+    if (req.user.role.toUpperCase() !== "ADMIN" && normalizedStatus !== "CANCELLED") {
+      const [tripRows] = await pool.execute(
+        "SELECT status FROM trip_db.trips WHERE id = ?",
+        [assignment.trip_id],
+      );
+      if (String(tripRows[0]?.status || "").toUpperCase() === "CANCELLED") {
+        return res.status(409).json({
+          success: false,
+          message: "Chuyến này đã bị hủy, không thể cập nhật ca chạy. Vui lòng liên hệ điều phối!",
+        });
+      }
+    }
+
     await pool.execute(
       "UPDATE driver_assignments SET status = ?, notes = COALESCE(?, notes) WHERE id = ?",
       [normalizedStatus, notes !== undefined ? notes : null, id],

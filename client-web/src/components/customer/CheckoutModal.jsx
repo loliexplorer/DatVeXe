@@ -38,6 +38,8 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
   const hasHeldRef = useRef(false);
   // Đơn đã tạo ở lần bấm trước (nếu bước thanh toán lỗi, bấm lại sẽ dùng lại đơn này thay vì tạo đơn mới)
   const createdBookingRef = useRef(null);
+  // Giao dịch đã khởi tạo cho đơn trên: bấm lại thì gửi xác nhận cho đúng giao dịch này, không khởi tạo lại
+  const paymentIdRef = useRef(null);
 
   // Countdown timer: 10 phút (600s)
   const [timeLeft, setTimeLeft] = useState(600);
@@ -192,19 +194,22 @@ export default function CheckoutModal({ trip, selectedSeats, currentUser, onClos
 
       const verifiedTotal = Number(booking.total_amount ?? finalPrice);
 
-      const payInit = await initiatePaymentApi({
-        booking_id: booking.id,
-        booking_code: booking.booking_code,
-        amount: verifiedTotal,
-        payment_method: 'BANK_TRANSFER'
-      });
+      if (!paymentIdRef.current) {
+        const payInit = await initiatePaymentApi({
+          booking_id: booking.id,
+          booking_code: booking.booking_code,
+          amount: verifiedTotal,
+          payment_method: 'BANK_TRANSFER'
+        });
 
-      if (!payInit?.data?.payment_id) {
-        throw new Error('Không khởi tạo được giao dịch thanh toán!');
+        if (!payInit?.data?.payment_id) {
+          throw new Error('Không khởi tạo được giao dịch thanh toán!');
+        }
+        paymentIdRef.current = payInit.data.payment_id;
       }
 
       const webhookRes = await webhookPaymentApi({
-        payment_id: payInit.data.payment_id,
+        payment_id: paymentIdRef.current,
         transaction_id: `MB-${Date.now()}`,
         gateway_status: 'SUCCESS',
         bank_code: 'MBBANK',
