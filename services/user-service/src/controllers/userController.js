@@ -608,7 +608,9 @@ async function adminDeleteUser(req, res) {
     // Giải phóng các trường UNIQUE (email, phone, license_number) để có thể đăng ký/tạo lại
     const suffix = `${userId}_${Date.now().toString(36)}`;
     const archivedEmail = `deleted_${suffix}@deleted.local`;
-    const archivedPhone = `del_${suffix}`;
+    // Cột phone ở các script 00/01/init_all chỉ là VARCHAR(15) -> không gắn thêm hậu tố thời gian.
+    // id là duy nhất (INT tối đa 10 chữ số) nên "del_<id>" luôn <= 14 ký tự và không bị trùng.
+    const archivedPhone = `del_${userId}`;
 
     await connection.query(
       `UPDATE users
@@ -662,17 +664,20 @@ async function adminUpdateUser(req, res) {
     return res.status(400).json({ success: false, message: "Thông tin tài khoản, hạng hội viên hoặc điểm tích lũy không hợp lệ." });
   }
 
-  let passwordHash = null;
-  if (new_password !== undefined && new_password !== null && String(new_password) !== "") {
-    const rawPassword = String(new_password);
-    if (rawPassword.length < 6) {
-      return res.status(400).json({ success: false, message: "Mật khẩu mới phải có độ dài tối thiểu 6 ký tự." });
-    }
-    const salt = await bcrypt.genSalt(10);
-    passwordHash = await bcrypt.hash(rawPassword, salt);
+  const rawPassword =
+    new_password !== undefined && new_password !== null ? String(new_password) : "";
+  if (rawPassword && rawPassword.length < 6) {
+    return res.status(400).json({ success: false, message: "Mật khẩu mới phải có độ dài tối thiểu 6 ký tự." });
   }
 
+  let passwordHash = null;
   try {
+    // Băm mật khẩu bên trong try để lỗi bcrypt (nếu có) trả về 500 thay vì làm treo request
+    if (rawPassword) {
+      const salt = await bcrypt.genSalt(10);
+      passwordHash = await bcrypt.hash(rawPassword, salt);
+    }
+
     const [existing] = await pool.query(
       "SELECT id, loyalty_points FROM users WHERE id = ? AND deleted_at IS NULL LIMIT 1", [id]
     );
