@@ -133,15 +133,19 @@ Nhờ Nginx proxy sẵn `/api/`, `/api-docs/` và `/health` về `api-gateway` t
 - **Trang Khách hàng & Quản trị:** http://localhost:5173
 - **Cổng Tài xế (Dashboard riêng):** http://localhost:5173/driver.html
 
-Tất cả tài khoản mẫu dùng chung mật khẩu: **`Password123@`**
+> **Cài mới (qua `start-all.bat` hoặc Docker) chỉ có sẵn tài khoản Admin.** Đăng nhập Admin rồi tạo lần lượt: điểm đi/đến → tuyến → xe → tài xế → lịch chạy. Tài khoản khách hàng thì tự đăng ký trên trang web.
+>
+> Các tài khoản và voucher có ghi *(dữ liệu mẫu)* bên dưới chỉ tồn tại nếu bạn tự chạy `database/00_RESET_AND_INIT_ALL.sql` trong MySQL. **Cảnh báo: file này xóa toàn bộ 8 database hiện có** rồi tạo lại với dữ liệu mẫu.
+
+Tất cả tài khoản dùng chung mật khẩu: **`Password123@`**
 
 | Vai trò | Email đăng nhập | Ghi chú |
 |---|---|---|
-| **Khách hàng** | `khachhang@gmail.com` | Tìm chuyến, giữ chỗ, thanh toán VietQR/MB Bank, xem vé QR, theo dõi bản đồ GPS trực tiếp |
-| **Tài xế 1 / 2** | `driver1@vexere.com` / `driver2@vexere.com` | Mở **Cổng tài xế** (`/driver.html`), soát vé QR, báo trạm/sự cố, phát GPS cho khách |
+| **Khách hàng** *(dữ liệu mẫu)* | `khachhang@gmail.com` | Tìm chuyến, giữ chỗ, thanh toán VietQR/MB Bank, xem vé QR, theo dõi bản đồ GPS trực tiếp |
+| **Tài xế 1 / 2** *(dữ liệu mẫu)* | `driver1@vexere.com` / `driver2@vexere.com` | Mở **Cổng tài xế** (`/driver.html`), soát vé QR, báo trạm/sự cố, phát GPS cho khách |
 | **Quản trị viên (Admin)** | `admin@vexere.com` | Tự mở **Admin Console** (đủ 8/8 service + tab *Điều phối tài xế*), có nút chuyển qua lại giao diện Khách hàng |
 
-**Mã giảm giá (Voucher) mẫu để test đặt vé:** `CHAOBANMOI`, `VEXETET50`, `SAPA2026`.
+**Mã giảm giá (Voucher) để test đặt vé *(dữ liệu mẫu)*:** `CHAOBANMOI`, `VEXETET50`, `SAPA2026`.
 
 ---
 

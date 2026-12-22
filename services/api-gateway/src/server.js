@@ -10,6 +10,10 @@ require("dotenv").config();
 const app = express();
 const PORT = process.env.PORT || 8000;
 
+// Khi chạy sau Nginx / Cloudflare Tunnel, mọi request đều đến từ IP của proxy.
+// Tin X-Forwarded-For từ mạng nội bộ để rate limiter tính theo IP thật của từng khách.
+app.set("trust proxy", "loopback, linklocal, uniquelocal");
+
 // 1. Bảo mật & Middleware cơ bản
 // Không dùng express.json() toàn cục để tránh ảnh hưởng body stream khi proxy
 app.use(helmet({ contentSecurityPolicy: false }));

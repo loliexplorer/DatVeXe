@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import AdminDashboard from "./pages/admin/AdminDashboard";
 // Services API
 import { getToken, clearToken, getProfileApi } from "./services/userApi";
-import { localDateFromToday } from "./utils/date";
+import { localDateFromToday, toLocalDateString } from "./utils/date";
 import {
   searchTripsApi,
   getTripDetailApi,
@@ -34,7 +34,7 @@ import MyTicketsModal from "./components/customer/MyTicketsModal";
 import TripTrackingModal from "./components/customer/TripTrackingModal";
 import TripReviewsModal from "./components/customer/TripReviewsModal";
 
-import { POPULAR_ROUTES } from "./data/mockData";
+import { ROUTE_IMAGES } from "./data/mockData";
 import {
   QrCode,
   MapPinned,
@@ -139,6 +139,38 @@ const normalizeBookedTrip = (trip, booking) => {
   };
 };
 
+// Gom các chuyến đang mở bán thành tối đa 3 tuyến nhiều chuyến nhất cho mục "Tuyến Đường Phổ Biến"
+const buildPopularRoutes = (trips) => {
+  const byRoute = new Map();
+  for (const trip of trips) {
+    if (!trip.originCity || !trip.destinationCity) continue;
+    const key = `${trip.originCity}|${trip.destinationCity}`;
+    const route = byRoute.get(key) || {
+      id: key,
+      origin: trip.originCity,
+      destination: trip.destinationCity,
+      price: trip.price,
+      firstDeparture: trip.departureFull,
+      tripsCount: 0,
+    };
+    route.tripsCount += 1;
+    route.price = Math.min(route.price, trip.price);
+    if (new Date(trip.departureFull) < new Date(route.firstDeparture)) {
+      route.firstDeparture = trip.departureFull;
+    }
+    byRoute.set(key, route);
+  }
+  return [...byRoute.values()]
+    .sort((a, b) => b.tripsCount - a.tripsCount)
+    .slice(0, 3)
+    .map((route, index) => ({
+      ...route,
+      image: ROUTE_IMAGES[index],
+      // Mở đúng ngày có chuyến gần nhất để bấm vào luôn thấy chuyến
+      departDate: toLocalDateString(new Date(route.firstDeparture)),
+    }));
+};
+
 export default function App() {
   // Trạng thái tài khoản người dùng đăng nhập (Khởi tạo null, tự động khôi phục từ JWT Token nếu có)
   const [currentUser, setCurrentUser] = useState(null);
@@ -181,6 +213,7 @@ export default function App() {
   // Danh sách chuyến xe thực tế từ trip-service
   const [trips, setTrips] = useState([]);
   const [isLoadingTrips, setIsLoadingTrips] = useState(false);
+  const [popularRoutes, setPopularRoutes] = useState([]);
 
   // Danh sách tất cả vé của người dùng từ booking-service
   const [userTickets, setUserTickets] = useState([]);
@@ -283,7 +316,7 @@ export default function App() {
   };
 
   useEffect(() => {
-    loadTrips().then(() => {});
+    loadTrips().then((list) => setPopularRoutes(buildPopularRoutes(list)));
   }, []);
 
   useEffect(() => {
@@ -321,7 +354,7 @@ export default function App() {
     handleSearch({
       origin: route.origin,
       destination: route.destination,
-      departDate: searchParams.departDate,
+      departDate: route.departDate,
     });
   };
 
@@ -805,7 +838,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div>
+                {popularRoutes.length > 0 && <div>
                   <div className="flex items-center justify-between mb-6">
                     <div>
                       <h3 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
@@ -818,7 +851,7 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {POPULAR_ROUTES.map((route) => (
+                    {popularRoutes.map((route) => (
                       <div
                         key={route.id}
                         onClick={() => handleSelectPopularRoute(route)}
@@ -833,7 +866,7 @@ export default function App() {
                           <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
                           <div className="absolute bottom-3 left-3 right-3 text-white">
                             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 block">
-                              {route.tripsCount} chuyến/ngày • {route.duration}
+                              {route.tripsCount} chuyến đang mở bán
                             </span>
                             <h4 className="text-lg font-black">
                               {route.origin} ➔ {route.destination}
@@ -858,7 +891,7 @@ export default function App() {
                       </div>
                     ))}
                   </div>
-                </div>
+                </div>}
               </div>
             )}
           </div>

@@ -8,43 +8,11 @@ export const STATIONS = [
   { id: 6, name: "Bến xe Trung Tâm Đà Nẵng", city: "Đà Nẵng", address: "Tôn Đức Thắng, Liên Chiểu, Đà Nẵng" }
 ];
 
-export const POPULAR_ROUTES = [
-  {
-    id: 1,
-    origin: "Hà Nội",
-    destination: "Sa Pa",
-    originStation: "Bến xe Mỹ Đình",
-    destStation: "Bến xe Sa Pa",
-    distance: "315 km",
-    duration: "5.5 giờ",
-    price: 320000,
-    image: "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=600&q=80",
-    tripsCount: 14
-  },
-  {
-    id: 2,
-    origin: "Hồ Chí Minh",
-    destination: "Đà Lạt",
-    originStation: "Bến xe Miền Đông",
-    destStation: "Bến xe Liên Tỉnh Đà Lạt",
-    distance: "305 km",
-    duration: "6.0 giờ",
-    price: 300000,
-    image: "https://images.unsplash.com/photo-1583417319070-4a69db38a482?auto=format&fit=crop&w=600&q=80",
-    tripsCount: 18
-  },
-  {
-    id: 3,
-    origin: "Hà Nội",
-    destination: "Hải Phòng",
-    originStation: "Bến xe Mỹ Đình",
-    destStation: "Bến xe Cầu Rào",
-    distance: "120 km",
-    duration: "2.0 giờ",
-    price: 150000,
-    image: "https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?auto=format&fit=crop&w=600&q=80",
-    tripsCount: 22
-  }
+// Ảnh minh họa cho mục "Tuyến Đường Phổ Biến" (tuyến lấy từ các chuyến thật, xem App.jsx)
+export const ROUTE_IMAGES = [
+  "https://images.unsplash.com/photo-1528127269322-539801943592?auto=format&fit=crop&w=600&q=80",
+  "https://images.unsplash.com/photo-1583417319070-4a69db38a482?auto=format&fit=crop&w=600&q=80",
+  "https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?auto=format&fit=crop&w=600&q=80"
 ];
 
 export const MOCK_TRIPS = [

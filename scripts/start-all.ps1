@@ -252,7 +252,8 @@ Write-Host '  Website : http://localhost:5173'           -ForegroundColor White
 Write-Host '  Driver  : http://localhost:5173/driver.html' -ForegroundColor White
 Write-Host '  Gateway : http://localhost:8000'           -ForegroundColor White
 Write-Host '  Logs    : logs\ folder'                    -ForegroundColor White
-Write-Host '  Test login: driver1@vexere.com / Password123@'
+Write-Host '  Admin login: admin@vexere.com / Password123@'
+Write-Host '  (A fresh install has only this Admin account. Create stations, routes, buses, drivers and schedules in Admin first.)'
 Write-Host '  To stop everything: double-click stop-all.bat'
 
 if (-not $NoBrowser) { Start-Process 'http://localhost:5173' }
